@@ -29,6 +29,7 @@ import type {
   TenantCreate,
   TenantUpdate,
 } from "@/shared/types";
+import { TenantConnectionTest } from "./TenantConnectionTest";
 
 interface TenantFormProps {
   open: boolean;
@@ -99,6 +100,10 @@ export const TenantForm: React.FC<TenantFormProps> = ({
   });
 
   const amfaEnabled = useWatch({ control, name: "amfa_enabled" });
+  const [serverUrl, adminRealm, clientId, clientSecret] = useWatch({
+    control,
+    name: ["server_url", "admin_realm", "client_id", "client_secret"],
+  });
 
   useEffect(() => {
     if (!isCreating && editingTenant) {
@@ -276,6 +281,15 @@ export const TenantForm: React.FC<TenantFormProps> = ({
               disabled={isReadOnly}
             />
           </Box>
+
+          <TenantConnectionTest
+            serverUrl={serverUrl ?? ""}
+            adminRealm={adminRealm ?? ""}
+            clientId={clientId ?? ""}
+            clientSecret={clientSecret ?? ""}
+            disabled={isReadOnly}
+            isEditing={!isCreating}
+          />
 
           <FormCheckbox
             name="enabled"

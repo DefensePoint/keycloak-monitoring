@@ -6,6 +6,10 @@ export type {
   TenantUpdate,
   TenantsResponse,
   TenantHealth,
+  TenantConnectionTest,
+  TenantConnectionTestResult,
+  TenantAccessReport,
+  RealmAccess,
 } from "./tenant.types";
 export type {
   UserRole,

@@ -1,7 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, withBranding } from "@/test-utils";
 import userEvent from "@testing-library/user-event";
+import { tenantService } from "@/shared/services";
 import { TenantForm } from "./TenantForm";
+
+vi.mock("@/shared/services", () => ({
+  tenantService: {
+    testConnection: vi.fn(),
+  },
+}));
 
 describe("TenantForm", () => {
   const mockOnSubmit = vi.fn();
@@ -267,6 +274,39 @@ describe("TenantForm", () => {
       ).toBeInTheDocument();
       expect(screen.getByLabelText(/^name/i)).not.toBeDisabled();
     });
+  });
+
+  it("tests the connection with the values typed into the form", async () => {
+    vi.mocked(tenantService.testConnection).mockResolvedValue({
+      status: "success",
+      message: "ok",
+      access: {
+        can_list_realms: true,
+        realms: [{ realm: "demo", missing_roles: [] }],
+      },
+    });
+    render(<TenantForm {...defaultProps} />);
+
+    await userEvent.type(
+      screen.getByLabelText(/server url/i),
+      "https://keycloak.example.com",
+    );
+    await userEvent.type(screen.getByLabelText(/client id/i), "monitoring");
+    await userEvent.type(screen.getByLabelText(/client secret/i), "s3cret");
+    await userEvent.click(
+      screen.getByRole("button", { name: /test connection/i }),
+    );
+
+    expect(tenantService.testConnection).toHaveBeenCalledWith({
+      server_url: "https://keycloak.example.com",
+      admin_realm: "master",
+      client_id: "monitoring",
+      client_secret: "s3cret",
+    });
+    expect(
+      await screen.findByText(/every monitoring role/i),
+    ).toBeInTheDocument();
+    expect(mockOnSubmit).not.toHaveBeenCalled();
   });
 
   it("should call onCancel when cancel button is clicked", async () => {

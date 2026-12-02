@@ -218,9 +218,13 @@ You can add Keycloak instances via configuration file or the UI.
    - **Tenant ID**: Unique identifier (e.g., `prod-keycloak`)
    - **Name**: Display name (e.g., `Production Keycloak`)
    - **Server URL**: Your Keycloak URL
-   - **Admin Credentials**: Username and password
-4. Click **Create**
-5. The system will validate the connection and start monitoring
+   - **Admin Realm**: The realm the monitoring client is in (default `master`)
+   - **Client ID** and **Client Secret**: The monitoring client from
+     [keycloak-setup.md](keycloak-setup.md)
+4. Click **Test connection** to check that the client signs in and holds the
+   roles monitoring needs in each realm. It warns about any missing role,
+   per realm
+5. Click **Create Tenant**. Monitoring starts at once
 
 ### Via Configuration File (Recommended for Production)
 

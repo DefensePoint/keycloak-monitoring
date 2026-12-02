@@ -654,9 +654,12 @@ You can also add and manage tenants through the web interface:
    - Tenant ID (unique identifier)
    - Display name
    - Server URL
-   - Admin credentials
-4. Click **Create**
-5. The system validates the connection and starts monitoring
+   - Admin realm (default `master`)
+   - Client ID and client secret of the monitoring client
+4. Click **Test connection** to check that the client signs in and holds the
+   roles monitoring needs in each realm. It warns about any missing role, per
+   realm. See [checking the roles](keycloak-setup.md#checking-the-roles)
+5. Click **Create Tenant**. Monitoring starts at once
 
 **Managing Default Tenant via UI:**
 

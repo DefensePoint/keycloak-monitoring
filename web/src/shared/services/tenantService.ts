@@ -6,6 +6,8 @@ import type {
   TenantUpdate,
   TenantHealth,
   RealmListItem,
+  TenantConnectionTest,
+  TenantConnectionTestResult,
 } from "@/shared/types";
 
 export interface KeycloakDashboardResponse {
@@ -32,6 +34,17 @@ class TenantService {
 
   async deleteTenant(tenantId: string): Promise<void> {
     return apiClient.delete<void>(`/tenants/${tenantId}`);
+  }
+
+  // testConnection signs in to Keycloak with the given client and checks the
+  // monitoring roles it holds. Nothing is saved.
+  async testConnection(
+    request: TenantConnectionTest,
+  ): Promise<TenantConnectionTestResult> {
+    return apiClient.post<TenantConnectionTestResult>(
+      "/tenants/test-connection",
+      request,
+    );
   }
 
   async getTenantHealth(tenantId: string): Promise<TenantHealth> {
