@@ -48,13 +48,15 @@ vi.mock("../components", () => ({
     onSeverityChange,
   }: {
     onReset: () => void;
-    onTimeRangeChange: (start: Date | null, end: Date | null) => void;
+    onTimeRangeChange: (range: unknown) => void;
     onSeverityChange: (severity: string) => void;
   }) => (
     <div data-testid="user-events-filters">
       <button onClick={onReset}>Reset</button>
       <button onClick={() => onSeverityChange("error")}>Set Severity</button>
-      <button onClick={() => onTimeRangeChange(new Date(), new Date())}>
+      <button
+        onClick={() => onTimeRangeChange({ kind: "relative", minutes: 60 })}
+      >
         Set Time Range
       </button>
     </div>
@@ -301,9 +303,23 @@ describe("UserDetailsPage", () => {
     const timeRangeButton = screen.getByText("Set Time Range");
     await user.click(timeRangeButton);
 
-    // Query should be refetched with new time range
+    // The user's events query is keyed on the range itself, not on times
+    // fixed when it was chosen, so its auto-refresh ends at each request.
     await waitFor(() => {
-      expect(mockUseQuery).toHaveBeenCalled();
+      const keys = mockUseQuery.mock.calls.map(
+        ([config]) => config.queryKey as unknown[],
+      );
+      expect(
+        keys.some(
+          (key) =>
+            key[0] === "user-events" &&
+            key.some(
+              (part) =>
+                JSON.stringify(part) ===
+                JSON.stringify({ kind: "relative", minutes: 60 }),
+            ),
+        ),
+      ).toBe(true);
     });
   });
 

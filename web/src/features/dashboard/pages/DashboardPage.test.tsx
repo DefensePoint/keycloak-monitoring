@@ -38,9 +38,9 @@ vi.mock("@/shared/hooks", () => ({
     handleRealmChange: vi.fn(),
   }),
   useKeycloakDashboard: () => mockUseKeycloakDashboard(),
-  useEvents: () => mockUseEvents(),
-  useEventStats: () => mockUseEventStats(),
-  useKeycloakEventStats: () => mockUseKeycloakEventStats(),
+  useEvents: (args: unknown) => mockUseEvents(args),
+  useEventStats: (args: unknown) => mockUseEventStats(args),
+  useKeycloakEventStats: (args: unknown) => mockUseKeycloakEventStats(args),
   useAlertStats: () => mockUseAlertStats(),
 }));
 
@@ -73,11 +73,11 @@ vi.mock("@/shared/components", () => ({
   TimeSelector: ({
     onTimeRangeChange,
   }: {
-    onTimeRangeChange: (start: Date | undefined, end: Date | undefined) => void;
+    onTimeRangeChange: (range: unknown) => void;
   }) => (
     <div
       data-testid="time-selector"
-      onClick={() => onTimeRangeChange(undefined, undefined)}
+      onClick={() => onTimeRangeChange({ kind: "relative", minutes: 60 })}
     >
       Time Selector
     </div>
@@ -553,6 +553,23 @@ describe("DashboardPage", () => {
     });
 
     expect(screen.getByTestId("time-selector")).toBeInTheDocument();
+  });
+
+  it("passes the chosen range to every time-bound query, unresolved", async () => {
+    const user = userEvent.setup();
+    render(<DashboardPage />);
+
+    await user.click(screen.getByTestId("time-selector"));
+
+    // The hooks resolve a relative range on each request, so the page's
+    // auto-refresh keeps up with new events instead of stopping at the moment
+    // the range was chosen.
+    const range = { kind: "relative", minutes: 60 };
+    expect(mockUseEvents.mock.calls.at(-1)?.[0]).toMatchObject({ range });
+    expect(mockUseEventStats.mock.calls.at(-1)?.[0]).toMatchObject({ range });
+    expect(mockUseKeycloakEventStats.mock.calls.at(-1)?.[0]).toMatchObject({
+      range,
+    });
   });
 
   it("shows a connection-error indicator on the Realms card when the tenant is unhealthy", () => {

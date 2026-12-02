@@ -11,6 +11,7 @@ import {
 } from "../components";
 import { useUserDetails, useUserEvents, USER_EVENTS_LIMIT } from "../hooks";
 import type { UserEvent } from "../types";
+import type { TimeRangeValue } from "@/shared/utils";
 
 export function UserDetailsPage() {
   const { realmName, userId } = useParams<{
@@ -25,16 +26,11 @@ export function UserDetailsPage() {
   const [severityFilter, setSeverityFilter] = useState<string>("");
   const [sourceFilter, setSourceFilter] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState<string>("");
-  const [startTime, setStartTime] = useState<string | undefined>(undefined);
-  const [endTime, setEndTime] = useState<string | undefined>(undefined);
+  const [range, setRange] = useState<TimeRangeValue | undefined>(undefined);
 
-  const handleTimeRangeChange = useCallback(
-    (start: Date | null, end: Date | null) => {
-      setStartTime(start ? start.toISOString() : undefined);
-      setEndTime(end ? end.toISOString() : undefined);
-    },
-    [],
-  );
+  const handleTimeRangeChange = useCallback((next: TimeRangeValue) => {
+    setRange(next);
+  }, []);
 
   // Fetch user details from Keycloak
   const { data: userDetailsResponse, isLoading: userDetailsLoading } =
@@ -53,8 +49,7 @@ export function UserDetailsPage() {
     tenantId: selectedTenant?.tenant_id,
     realmName,
     userId,
-    startTime,
-    endTime,
+    range,
     severity: severityFilter || undefined,
   });
 

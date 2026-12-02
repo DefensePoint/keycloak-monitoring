@@ -1,3 +1,4 @@
+import type { TimeRangeValue } from "@/shared/utils";
 import type {
   Event,
   ConfigurationAlert,
@@ -15,7 +16,7 @@ export interface RealmPageHeaderProps {
   userName?: string;
   userEmail?: string;
   onRealmChange: (realm: string) => void;
-  onTimeRangeChange: (start: Date | null, end: Date | null) => void;
+  onTimeRangeChange: (range: TimeRangeValue) => void;
   onLogout: () => void;
 }
 

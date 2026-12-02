@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { keycloakService } from "@/shared/services";
+import { resolveTimeRange, type TimeRangeValue } from "@/shared/utils";
 import type {
   KeycloakDashboard,
   KeycloakDashboardAll,
@@ -129,8 +130,8 @@ export function useRealmClients({
 interface UseKeycloakEventStatsOptions {
   tenantId: string | undefined;
   realm?: string;
-  start?: string;
-  end?: string;
+  /** Resolved when each request is made, so a relative range stays current. */
+  range?: TimeRangeValue;
   refetchInterval?: number;
 }
 
@@ -143,13 +144,20 @@ interface UseKeycloakEventStatsOptions {
 export function useKeycloakEventStats({
   tenantId,
   realm,
-  start,
-  end,
+  range,
   refetchInterval = 10000,
 }: UseKeycloakEventStatsOptions) {
   return useQuery<KeycloakEventStats>({
-    queryKey: ["keycloak-event-stats", tenantId, realm, start, end],
-    queryFn: () => keycloakService.getEventStats(tenantId!, realm, start, end),
+    queryKey: ["keycloak-event-stats", tenantId, realm, range],
+    queryFn: () => {
+      const { startTime, endTime } = resolveTimeRange(range);
+      return keycloakService.getEventStats(
+        tenantId!,
+        realm,
+        startTime,
+        endTime,
+      );
+    },
     enabled: !!tenantId,
     refetchInterval,
     retry: false,

@@ -8,6 +8,7 @@ import {
   useRealmEvents,
   useRealmUsers,
   useRealmClients,
+  useKeycloakEventStats,
 } from "./useKeycloak";
 import { keycloakService } from "@/shared/services";
 
@@ -17,6 +18,7 @@ vi.mock("@/shared/services", () => ({
     getRealmEvents: vi.fn(),
     getRealmUsers: vi.fn(),
     getRealmClients: vi.fn(),
+    getEventStats: vi.fn(),
   },
 }));
 
@@ -239,6 +241,39 @@ describe("useKeycloak hooks", () => {
         "tenant-1",
         "master",
       );
+    });
+  });
+
+  describe("useKeycloakEventStats", () => {
+    it("asks a relative range up to the moment of each request", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-11-27T10:00:00Z"));
+      vi.mocked(keycloakService.getEventStats).mockResolvedValue({
+        total_logins: 0,
+        failed_logins: 0,
+      } as never);
+
+      const { result } = renderHook(
+        () =>
+          useKeycloakEventStats({
+            tenantId: "tenant-1",
+            realm: "master",
+            range: { kind: "relative", minutes: 60 },
+          }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      vi.setSystemTime(new Date("2026-11-27T10:00:30Z"));
+      await result.current.refetch();
+      vi.useRealTimers();
+
+      expect(vi.mocked(keycloakService.getEventStats).mock.calls[1]).toEqual([
+        "tenant-1",
+        "master",
+        "2026-11-27T09:00:30.000Z",
+        "2026-11-27T10:00:30.000Z",
+      ]);
     });
   });
 });

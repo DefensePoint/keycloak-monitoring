@@ -55,7 +55,7 @@ import {
 } from "@/shared/components";
 import { Refresh } from "@mui/icons-material";
 import { MRT_OPTIONS_WITH_TOOLBAR } from "@/shared/constants";
-import { hasEventLocation } from "@/shared/utils";
+import { hasEventLocation, type TimeRangeValue } from "@/shared/utils";
 import type { EventFilters as EventFilterValues } from "@/shared/services";
 import type { Event as EventType } from "../types";
 import { EventFilters } from "../components/EventFilters";
@@ -100,8 +100,7 @@ export function EventsPage() {
   const [pageSize, setPageSize] = useSessionStorage<number>("pageSize", 25);
   const [limit, setLimit] = useState(pageSize);
   const [offset, setOffset] = useState(0);
-  const [startTime, setStartTime] = useState<string | undefined>(undefined);
-  const [endTime, setEndTime] = useState<string | undefined>(undefined);
+  const [range, setRange] = useState<TimeRangeValue | undefined>(undefined);
   const [filters, setFilters] = useState<EventFilterValues>({});
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -114,20 +113,20 @@ export function EventsPage() {
     : undefined;
 
   const handleTimeRangeChange = useCallback(
-    (start: Date | null, end: Date | null) => {
-      setStartTime(start ? start.toISOString() : undefined);
-      setEndTime(end ? end.toISOString() : undefined);
+    (next: TimeRangeValue) => {
+      setRange(next);
       setOffset(0);
+      // Only a custom range goes in the address. A relative range written as
+      // fixed times would come back as a custom range on reload, ending when
+      // the page was first opened; the time selector restores it from session
+      // storage instead.
       setSearchParams((prev) => {
         const newParams = new URLSearchParams(prev);
-        if (start) {
-          newParams.set("start", start.toISOString());
+        if (next.kind === "absolute") {
+          newParams.set("start", next.start);
+          newParams.set("end", next.end);
         } else {
           newParams.delete("start");
-        }
-        if (end) {
-          newParams.set("end", end.toISOString());
-        } else {
           newParams.delete("end");
         }
         return newParams;
@@ -200,8 +199,7 @@ export function EventsPage() {
     tenantId: selectedTenant?.tenant_id,
     limit,
     offset,
-    startTime,
-    endTime,
+    range,
     realm: realmFilter,
     type: filters.type,
     severity: filters.severity,
@@ -223,8 +221,7 @@ export function EventsPage() {
   const { data: amfaStats, error: amfaStatsError } = useAmfaStats({
     tenantId: selectedTenant?.tenant_id,
     realm: selectedRealm !== "all" ? selectedRealm : undefined,
-    startTime,
-    endTime,
+    range,
   });
   const amfaAllRealmsUnsupported =
     selectedRealm === "all" && isAllRealmsUnsupportedError(amfaStatsError);
@@ -240,8 +237,7 @@ export function EventsPage() {
   const { data: amfaGeo } = useAmfaGeo({
     tenantId: selectedTenant?.tenant_id,
     realm: realmForAmfa,
-    startTime,
-    endTime,
+    range,
   });
 
   const events = useMemo<EventWithFormattedDate[]>(() => {
@@ -259,8 +255,7 @@ export function EventsPage() {
   // type can still be typed in.
   const { data: typeStats } = useEventStats({
     tenantId: selectedTenant?.tenant_id,
-    startTime,
-    endTime,
+    range,
     realm: realmFilter,
     refetchInterval: 30000,
   });

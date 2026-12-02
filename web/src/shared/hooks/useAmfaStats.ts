@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/shared/lib/apiClient";
+import { resolveTimeRange, type TimeRangeValue } from "@/shared/utils";
 import type { AmfaStats } from "@/shared/types";
 
 interface UseAmfaStatsParams {
   tenantId?: string;
   realm?: string;
-  startTime?: string;
-  endTime?: string;
+  /** Resolved when each request is made, so a relative range stays current. */
+  range?: TimeRangeValue;
 }
 
 /**
@@ -74,8 +75,9 @@ export const useAmfaStats = (params: UseAmfaStatsParams) =>
     queryFn: () => {
       const query: Record<string, string> = {};
       if (params.realm) query.realm_id = params.realm;
-      if (params.startTime) query.start_time = params.startTime;
-      if (params.endTime) query.end_time = params.endTime;
+      const { startTime, endTime } = resolveTimeRange(params.range);
+      if (startTime) query.start_time = startTime;
+      if (endTime) query.end_time = endTime;
       return apiClient.get<AmfaStats>(
         `/tenants/${params.tenantId}/amfa/stats`,
         query,
