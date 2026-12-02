@@ -1,3 +1,4 @@
+import type { TimeRangeValue } from "@/shared/utils";
 import type {
   KeycloakGroup,
   KeycloakRole,
@@ -36,7 +37,7 @@ export interface UserEventsFiltersProps {
   onSourceChange: (value: string) => void;
   onLimitChange: (value: number) => void;
   onReset: () => void;
-  onTimeRangeChange: (start: Date | null, end: Date | null) => void;
+  onTimeRangeChange: (range: TimeRangeValue) => void;
 }
 
 export interface UserEventsTableProps {

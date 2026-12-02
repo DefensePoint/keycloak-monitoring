@@ -28,9 +28,11 @@ vi.mock("@/shared/components/TimeSelector", () => ({
   TimeSelector: ({
     onTimeRangeChange,
   }: {
-    onTimeRangeChange: (range: { start: number; end: number }) => void;
+    onTimeRangeChange: (range: { kind: string; minutes: number }) => void;
   }) => (
-    <button onClick={() => onTimeRangeChange({ start: 0, end: 100 })}>
+    <button
+      onClick={() => onTimeRangeChange({ kind: "relative", minutes: 60 })}
+    >
       Change Time Range
     </button>
   ),

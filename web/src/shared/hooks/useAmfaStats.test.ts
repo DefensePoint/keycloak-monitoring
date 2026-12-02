@@ -91,6 +91,36 @@ describe("useAmfaStats", () => {
     expect(apiClient.get).not.toHaveBeenCalled();
   });
 
+  it("asks a relative range up to the moment of each request", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-27T10:00:00Z"));
+    vi.mocked(apiClient.get).mockResolvedValue({ total: 0 });
+
+    const { result } = renderHook(
+      () =>
+        useAmfaStats({
+          tenantId: "tenant-1",
+          realm: "master",
+          range: { kind: "relative", minutes: 60 },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    vi.setSystemTime(new Date("2026-11-27T10:00:30Z"));
+    await result.current.refetch();
+    vi.useRealTimers();
+
+    expect(vi.mocked(apiClient.get).mock.calls[1]).toEqual([
+      "/tenants/tenant-1/amfa/stats",
+      {
+        realm_id: "master",
+        start_time: "2026-11-27T09:00:30.000Z",
+        end_time: "2026-11-27T10:00:30.000Z",
+      },
+    ]);
+  });
+
   it("fetches stats for a specific realm", async () => {
     const mockData = { total: 5, risky: 2, unique_users: 4, flagged_ips: 0 };
     vi.mocked(apiClient.get).mockResolvedValue(mockData);

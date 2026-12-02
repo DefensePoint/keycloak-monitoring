@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
@@ -75,8 +75,11 @@ describe("useEvents hooks", () => {
             tenantId: "tenant-1",
             limit: 50,
             offset: 10,
-            startTime: "2024-01-01",
-            endTime: "2024-01-31",
+            range: {
+              kind: "absolute",
+              start: "2024-01-01T00:00:00.000Z",
+              end: "2024-01-31T00:00:00.000Z",
+            },
             realm: "master",
           }),
         { wrapper },
@@ -91,8 +94,8 @@ describe("useEvents hooks", () => {
         "tenant-1",
         50,
         10,
-        "2024-01-01",
-        "2024-01-31",
+        "2024-01-01T00:00:00.000Z",
+        "2024-01-31T00:00:00.000Z",
         undefined, // source
         "master", // realm
         { type: undefined, severity: undefined, minRisk: undefined },
@@ -159,6 +162,85 @@ describe("useEvents hooks", () => {
       });
     });
 
+    describe("time range", () => {
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it("asks a relative range up to the moment of each request", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-11-27T10:00:00Z"));
+        vi.mocked(eventsService.getEvents).mockResolvedValue({
+          events: [],
+          total: 0,
+        });
+
+        const { result } = renderHook(
+          () =>
+            useEvents({
+              tenantId: "tenant-1",
+              range: { kind: "relative", minutes: 60 },
+            }),
+          { wrapper },
+        );
+        await waitFor(() => {
+          expect(result.current.isSuccess).toBe(true);
+        });
+
+        // Auto-refresh and the Refresh button both refetch the same query.
+        vi.setSystemTime(new Date("2026-11-27T10:00:30Z"));
+        await result.current.refetch();
+
+        const calls = vi.mocked(eventsService.getEvents).mock.calls;
+        expect(calls).toHaveLength(2);
+        expect([calls[0][3], calls[0][4]]).toEqual([
+          "2026-11-27T09:00:00.000Z",
+          "2026-11-27T10:00:00.000Z",
+        ]);
+        expect([calls[1][3], calls[1][4]]).toEqual([
+          "2026-11-27T09:00:30.000Z",
+          "2026-11-27T10:00:30.000Z",
+        ]);
+      });
+
+      it("keeps a custom range fixed on refetch", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-11-27T10:00:00Z"));
+        vi.mocked(eventsService.getEvents).mockResolvedValue({
+          events: [],
+          total: 0,
+        });
+
+        const { result } = renderHook(
+          () =>
+            useEvents({
+              tenantId: "tenant-1",
+              range: {
+                kind: "absolute",
+                start: "2026-11-01T00:00:00.000Z",
+                end: "2026-11-02T00:00:00.000Z",
+              },
+            }),
+          { wrapper },
+        );
+        await waitFor(() => {
+          expect(result.current.isSuccess).toBe(true);
+        });
+
+        vi.setSystemTime(new Date("2026-11-27T10:00:30Z"));
+        await result.current.refetch();
+
+        const calls = vi.mocked(eventsService.getEvents).mock.calls;
+        expect(calls).toHaveLength(2);
+        for (const call of calls) {
+          expect([call[3], call[4]]).toEqual([
+            "2026-11-01T00:00:00.000Z",
+            "2026-11-02T00:00:00.000Z",
+          ]);
+        }
+      });
+    });
+
     it("should return event data", async () => {
       const mockData = {
         events: [
@@ -217,8 +299,11 @@ describe("useEvents hooks", () => {
         () =>
           useEventStats({
             tenantId: "tenant-1",
-            startTime: "2024-01-01",
-            endTime: "2024-01-31",
+            range: {
+              kind: "absolute",
+              start: "2024-01-01T00:00:00.000Z",
+              end: "2024-01-31T00:00:00.000Z",
+            },
             realm: "master",
           }),
         { wrapper },
@@ -230,10 +315,39 @@ describe("useEvents hooks", () => {
 
       expect(eventsService.getStats).toHaveBeenCalledWith(
         "tenant-1",
-        "2024-01-01",
-        "2024-01-31",
+        "2024-01-01T00:00:00.000Z",
+        "2024-01-31T00:00:00.000Z",
         "master",
       );
+    });
+
+    it("asks a relative range up to the moment of each request", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-11-27T10:00:00Z"));
+      vi.mocked(eventsService.getStats).mockResolvedValue({ total_events: 1 });
+
+      const { result } = renderHook(
+        () =>
+          useEventStats({
+            tenantId: "tenant-1",
+            range: { kind: "relative", minutes: 60 },
+          }),
+        { wrapper },
+      );
+      await waitFor(() => {
+        expect(result.current.isSuccess).toBe(true);
+      });
+
+      vi.setSystemTime(new Date("2026-11-27T10:00:30Z"));
+      await result.current.refetch();
+      vi.useRealTimers();
+
+      const calls = vi.mocked(eventsService.getStats).mock.calls;
+      expect(calls).toHaveLength(2);
+      expect([calls[1][1], calls[1][2]]).toEqual([
+        "2026-11-27T09:00:30.000Z",
+        "2026-11-27T10:00:30.000Z",
+      ]);
     });
 
     it("should return statistics data", async () => {

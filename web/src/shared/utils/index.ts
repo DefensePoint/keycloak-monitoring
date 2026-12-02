@@ -6,3 +6,5 @@ export {
   tenantConnectionError,
 } from "./tenantHealth";
 export { hasEventLocation } from "./eventLocation";
+export { resolveTimeRange } from "./timeRange";
+export type { TimeRangeValue, TimeBounds } from "./timeRange";

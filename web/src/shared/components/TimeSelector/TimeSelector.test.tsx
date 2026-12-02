@@ -22,8 +22,13 @@ describe("TimeSelector", () => {
   it("should call onTimeRangeChange on mount with default 7 days range", async () => {
     render(<TimeSelector onTimeRangeChange={mockOnTimeRangeChange} />);
 
+    // A relative range, not two timestamps: the page resolves it on each
+    // request, so auto-refresh and Refresh include events that arrive later.
     await waitFor(() => {
-      expect(mockOnTimeRangeChange).toHaveBeenCalled();
+      expect(mockOnTimeRangeChange).toHaveBeenCalledWith({
+        kind: "relative",
+        minutes: 10080,
+      });
     });
   });
 
@@ -70,6 +75,76 @@ describe("TimeSelector", () => {
     await user.click(range);
 
     expect(mockOnTimeRangeChange).toHaveBeenCalledTimes(1);
+    expect(mockOnTimeRangeChange).toHaveBeenCalledWith({
+      kind: "relative",
+      minutes: 15,
+    });
+  });
+
+  it("should report All time as a range without bounds", async () => {
+    const user = userEvent.setup();
+    render(<TimeSelector onTimeRangeChange={mockOnTimeRangeChange} />);
+
+    await user.click(screen.getByRole("button", { name: /last 7 days/i }));
+    mockOnTimeRangeChange.mockClear();
+    await user.click(screen.getByText("All time"));
+
+    expect(mockOnTimeRangeChange).toHaveBeenCalledWith({ kind: "all" });
+  });
+
+  it("should report an applied custom range with its own start and end", async () => {
+    const user = userEvent.setup();
+    render(<TimeSelector onTimeRangeChange={mockOnTimeRangeChange} />);
+
+    await user.click(screen.getByRole("button", { name: /last 7 days/i }));
+    await user.click(screen.getByRole("tab", { name: /absolute time range/i }));
+    const from = screen.getByLabelText(/from/i);
+    const to = screen.getByLabelText(/to/i);
+    await user.clear(from);
+    await user.type(from, "2026-11-01T10:00");
+    await user.clear(to);
+    await user.type(to, "2026-11-01T12:00");
+    mockOnTimeRangeChange.mockClear();
+    await user.click(screen.getByRole("button", { name: /apply time range/i }));
+
+    expect(mockOnTimeRangeChange).toHaveBeenCalledWith({
+      kind: "absolute",
+      start: new Date("2026-11-01T10:00").toISOString(),
+      end: new Date("2026-11-01T12:00").toISOString(),
+    });
+  });
+
+  it("should restore a stored relative range as relative", async () => {
+    sessionStorage.setItem("timeRange", JSON.stringify({ value: "1h" }));
+    render(<TimeSelector onTimeRangeChange={mockOnTimeRangeChange} />);
+
+    await waitFor(() => {
+      expect(mockOnTimeRangeChange).toHaveBeenCalledWith({
+        kind: "relative",
+        minutes: 60,
+      });
+    });
+    expect(screen.getByText("Last 1 hour")).toBeInTheDocument();
+  });
+
+  it("should restore a stored custom range as fixed", async () => {
+    sessionStorage.setItem(
+      "timeRange",
+      JSON.stringify({
+        value: "absolute",
+        start: "2026-11-01T10:00:00.000Z",
+        end: "2026-11-01T12:00:00.000Z",
+      }),
+    );
+    render(<TimeSelector onTimeRangeChange={mockOnTimeRangeChange} />);
+
+    await waitFor(() => {
+      expect(mockOnTimeRangeChange).toHaveBeenCalledWith({
+        kind: "absolute",
+        start: "2026-11-01T10:00:00.000Z",
+        end: "2026-11-01T12:00:00.000Z",
+      });
+    });
   });
 
   it("should update button label when a quick range is selected", async () => {
@@ -202,10 +277,11 @@ describe("TimeSelector", () => {
     );
 
     await waitFor(() => {
-      expect(mockOnTimeRangeChange).toHaveBeenCalledWith(
-        initialStart,
-        initialEnd,
-      );
+      expect(mockOnTimeRangeChange).toHaveBeenCalledWith({
+        kind: "absolute",
+        start: initialStart.toISOString(),
+        end: initialEnd.toISOString(),
+      });
     });
   });
 

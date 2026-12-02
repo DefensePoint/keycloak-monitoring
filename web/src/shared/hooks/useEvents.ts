@@ -1,12 +1,13 @@
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { eventsService } from "@/shared/services";
+import { resolveTimeRange, type TimeRangeValue } from "@/shared/utils";
 
 interface UseEventsParams {
   tenantId: string | undefined;
   limit?: number;
   offset?: number;
-  startTime?: string;
-  endTime?: string;
+  /** Resolved when each request is made, so a relative range stays current. */
+  range?: TimeRangeValue;
   source?: string;
   realm?: string;
   type?: string;
@@ -47,8 +48,7 @@ export function useEvents({
   tenantId,
   limit = 100,
   offset = 0,
-  startTime,
-  endTime,
+  range,
   source,
   realm,
   type,
@@ -62,16 +62,16 @@ export function useEvents({
       tenantId,
       source,
       realm,
-      startTime,
-      endTime,
+      range,
       limit,
       offset,
       type,
       severity,
       minRisk,
     ],
-    queryFn: () =>
-      eventsService.getEvents(
+    queryFn: () => {
+      const { startTime, endTime } = resolveTimeRange(range);
+      return eventsService.getEvents(
         tenantId!,
         limit,
         offset,
@@ -80,7 +80,8 @@ export function useEvents({
         source,
         realm,
         { type, severity, minRisk },
-      ),
+      );
+    },
     enabled: !!tenantId,
     refetchInterval,
     placeholderData: keepPreviousData,
@@ -89,22 +90,24 @@ export function useEvents({
 
 interface UseEventStatsParams {
   tenantId: string | undefined;
-  startTime?: string;
-  endTime?: string;
+  /** Resolved when each request is made, so a relative range stays current. */
+  range?: TimeRangeValue;
   realm?: string;
   refetchInterval?: number;
 }
 
 export function useEventStats({
   tenantId,
-  startTime,
-  endTime,
+  range,
   realm,
   refetchInterval = 5000,
 }: UseEventStatsParams) {
   return useQuery({
-    queryKey: ["stats", tenantId, realm, startTime, endTime],
-    queryFn: () => eventsService.getStats(tenantId!, startTime, endTime, realm),
+    queryKey: ["stats", tenantId, realm, range],
+    queryFn: () => {
+      const { startTime, endTime } = resolveTimeRange(range);
+      return eventsService.getStats(tenantId!, startTime, endTime, realm);
+    },
     enabled: !!tenantId,
     refetchInterval,
   });

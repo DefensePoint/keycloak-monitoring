@@ -7,9 +7,11 @@ vi.mock("@/shared/components/TimeSelector", () => ({
   TimeSelector: ({
     onTimeRangeChange,
   }: {
-    onTimeRangeChange: (range: { start: number; end: number }) => void;
+    onTimeRangeChange: (range: { kind: string; minutes: number }) => void;
   }) => (
-    <button onClick={() => onTimeRangeChange({ start: 0, end: 100 })}>
+    <button
+      onClick={() => onTimeRangeChange({ kind: "relative", minutes: 60 })}
+    >
       Time Selector
     </button>
   ),
@@ -153,7 +155,10 @@ describe("UserEventsFilters", () => {
 
     await user.click(screen.getByText("Time Selector"));
 
-    expect(mockOnTimeRangeChange).toHaveBeenCalledWith({ start: 0, end: 100 });
+    expect(mockOnTimeRangeChange).toHaveBeenCalledWith({
+      kind: "relative",
+      minutes: 60,
+    });
   });
 
   it("should display current search term", () => {

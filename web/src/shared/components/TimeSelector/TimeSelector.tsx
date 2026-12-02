@@ -11,6 +11,7 @@ import {
 } from "@mui/material";
 import { AccessTime, ExpandMore } from "@mui/icons-material";
 import { useTimeRangeStorage } from "@/shared/hooks";
+import type { TimeRangeValue } from "@/shared/utils";
 
 export interface TimeRange {
   start: Date;
@@ -19,7 +20,12 @@ export interface TimeRange {
 }
 
 interface TimeSelectorProps {
-  readonly onTimeRangeChange: (start: Date | null, end: Date | null) => void;
+  /**
+   * Called with the range as chosen. A relative range is passed as its
+   * length, not as timestamps, so the page can end it at the moment of each
+   * request (see resolveTimeRange).
+   */
+  readonly onTimeRangeChange: (range: TimeRangeValue) => void;
   readonly className?: string;
   readonly initialStart?: Date;
   readonly initialEnd?: Date;
@@ -88,7 +94,11 @@ export const TimeSelector = memo(function TimeSelector({
       setSelectedRange("absolute");
       setTempStart(formatDateTimeInput(initialStart));
       setTempEnd(formatDateTimeInput(initialEnd));
-      onTimeRangeChangeRef.current(initialStart, initialEnd);
+      onTimeRangeChangeRef.current({
+        kind: "absolute",
+        start: initialStart.toISOString(),
+        end: initialEnd.toISOString(),
+      });
       return;
     }
 
@@ -103,24 +113,27 @@ export const TimeSelector = memo(function TimeSelector({
         setTempStart(formatDateTimeInput(start));
         setTempEnd(formatDateTimeInput(end));
         setDisplayLabel(`${formatDateTime(start)} to ${formatDateTime(end)}`);
-        onTimeRangeChangeRef.current(start, end);
+        onTimeRangeChangeRef.current({
+          kind: "absolute",
+          start: start.toISOString(),
+          end: end.toISOString(),
+        });
       } else if (stored.value === "all") {
-        onTimeRangeChangeRef.current(null, null);
+        onTimeRangeChangeRef.current({ kind: "all" });
       } else {
         const range = QUICK_RANGES.find((r) => r.value === stored.value);
         if (range) {
-          const end = new Date();
-          const start = new Date(end.getTime() - range.minutes * 60 * 1000);
-          onTimeRangeChangeRef.current(start, end);
+          onTimeRangeChangeRef.current({
+            kind: "relative",
+            minutes: range.minutes,
+          });
         }
       }
       return;
     }
 
     // Priority 3: Default to 7 days
-    const end = new Date();
-    const start = new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000);
-    onTimeRangeChangeRef.current(start, end);
+    onTimeRangeChangeRef.current({ kind: "relative", minutes: 7 * 24 * 60 });
   }, [initialStart, initialEnd, stored]);
 
   const handleQuickRangeSelect = (range: (typeof QUICK_RANGES)[0]) => {
@@ -130,11 +143,9 @@ export const TimeSelector = memo(function TimeSelector({
 
     if (range.value === "all") {
       // "All time" - no time filter
-      onTimeRangeChange(null, null);
+      onTimeRangeChange({ kind: "all" });
     } else {
-      const end = new Date();
-      const start = new Date(end.getTime() - range.minutes * 60 * 1000);
-      onTimeRangeChange(start, end);
+      onTimeRangeChange({ kind: "relative", minutes: range.minutes });
     }
     setAnchorEl(null);
   };
@@ -147,7 +158,11 @@ export const TimeSelector = memo(function TimeSelector({
         setDisplayLabel(`${formatDateTime(start)} to ${formatDateTime(end)}`);
         setSelectedRange("absolute");
         saveTimeRange("absolute", start.toISOString(), end.toISOString());
-        onTimeRangeChange(start, end);
+        onTimeRangeChange({
+          kind: "absolute",
+          start: start.toISOString(),
+          end: end.toISOString(),
+        });
         setAnchorEl(null);
       }
     }

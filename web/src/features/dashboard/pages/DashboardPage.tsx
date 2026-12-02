@@ -51,6 +51,7 @@ import {
   formatUptime,
   isTenantConnectionBroken,
 } from "@/shared/utils";
+import type { TimeRangeValue } from "@/shared/utils";
 import type { KeycloakEvent } from "@/shared/types";
 import {
   getHealthAvailability,
@@ -67,8 +68,7 @@ export function DashboardPage() {
   const { tenantId } = useParams<{ tenantId: string }>();
   const { selectedTenant } = useTenant();
   const { showToast } = useToast();
-  const [startTime, setStartTime] = useState<string | undefined>(undefined);
-  const [endTime, setEndTime] = useState<string | undefined>(undefined);
+  const [range, setRange] = useState<TimeRangeValue | undefined>(undefined);
 
   // Report generation state
   const [showReportModal, setShowReportModal] = useState(false);
@@ -137,13 +137,9 @@ export function DashboardPage() {
     [],
   );
 
-  const handleTimeRangeChange = useCallback(
-    (start: Date | null, end: Date | null) => {
-      setStartTime(start ? start.toISOString() : undefined);
-      setEndTime(end ? end.toISOString() : undefined);
-    },
-    [],
-  );
+  const handleTimeRangeChange = useCallback((next: TimeRangeValue) => {
+    setRange(next);
+  }, []);
 
   const handleGenerateReport = useCallback(() => {
     if (!selectedTenant) return;
@@ -208,8 +204,7 @@ export function DashboardPage() {
   const eventsQuery = useEvents({
     tenantId: selectedTenant?.tenant_id,
     limit: 10,
-    startTime,
-    endTime,
+    range,
     // Matches the stats call below, which already filters by realm. Encoding
     // the realm as a Keycloak source here dropped the realm's AMFA events, so
     // the counts and the list disagreed on the same page.
@@ -219,8 +214,7 @@ export function DashboardPage() {
 
   const statsQuery = useEventStats({
     tenantId: selectedTenant?.tenant_id,
-    startTime,
-    endTime,
+    range,
     realm: selectedRealm !== "all" ? selectedRealm : undefined,
   });
   const { data: stats } = statsQuery;
@@ -234,8 +228,7 @@ export function DashboardPage() {
   const loginStatsQuery = useKeycloakEventStats({
     tenantId: selectedTenant?.tenant_id,
     realm: selectedRealm !== "all" ? selectedRealm : undefined,
-    start: startTime,
-    end: endTime,
+    range,
   });
   const { data: loginStats } = loginStatsQuery;
   const loginStatsFailed = requestFailed(loginStatsQuery);
