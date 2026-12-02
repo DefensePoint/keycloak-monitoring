@@ -154,6 +154,10 @@ type keycloakConnectionTester struct {
 // feedback quickly even when the target host hangs instead of responding.
 const testConnectionTimeout = 10 * time.Second
 
+// testAccessTimeout bounds the role check that follows a successful
+// connection. Roles not checked by then are reported as not checked.
+const testAccessTimeout = 15 * time.Second
+
 // provideKeycloakConnectionTester creates a connection tester for tenant handlers.
 func provideKeycloakConnectionTester(cfg *config.AppConfig, log *logger.Logger) chihttp.KeycloakConnectionTester {
 	return &keycloakConnectionTester{
@@ -185,18 +189,21 @@ func (t *keycloakConnectionTester) ValidateServerURL(ctx context.Context, server
 	return saferequest.ValidateURLContext(ctx, serverURL, t.policy)
 }
 
-// TestConnection tests connectivity to a Keycloak instance.
+// TestConnection tests connectivity to a Keycloak instance, then checks the
+// monitoring roles the client holds in each realm it can see.
 // Returns ClientCreationError if client creation fails (should result in 400 Bad Request).
 // Returns regular error if authentication fails (should result in 200 OK with error status).
+// Returns a nil report with a nil error if the client authenticated but its
+// roles could not be checked.
 func (t *keycloakConnectionTester) TestConnection(
-	ctx context.Context,
+	requestCtx context.Context,
 	serverURL, adminRealm, clientID, clientSecret string,
-) error {
+) (*keycloakadmin.AccessReport, error) {
 	// Bound the whole test: a host that accepts the TCP connection but never
 	// responds is otherwise limited only by the HTTP client's timeout, which
 	// NewClient can hit twice (base-URL auto-detection retries once with the
 	// /auth prefix) — up to a minute of a hung request with no feedback.
-	ctx, cancel := context.WithTimeout(ctx, testConnectionTimeout)
+	ctx, cancel := context.WithTimeout(requestCtx, testConnectionTimeout)
 	defer cancel()
 
 	// SSRF guard: validate the target before constructing any HTTP client.
@@ -207,7 +214,7 @@ func (t *keycloakConnectionTester) TestConnection(
 		t.log.Warn("Rejected outbound URL in test-connection",
 			logger.Str("server_url", serverURL),
 			logger.Err(err))
-		return &clientCreationError{err: errors.New("connection failed")}
+		return nil, &clientCreationError{err: errors.New("connection failed")}
 	}
 
 	// Create a keycloakadmin.ClientConfig for testing
@@ -235,7 +242,7 @@ func (t *keycloakConnectionTester) TestConnection(
 			t.log.Warn("Blocked dial in test-connection",
 				logger.Str("server_url", serverURL),
 				logger.Err(err))
-			return &clientCreationError{err: errors.New("connection failed")}
+			return nil, &clientCreationError{err: errors.New("connection failed")}
 		}
 		// Any other error can carry the target server's response, such as the
 		// body of a failed token request. The caller chose the URL, so echoing
@@ -243,7 +250,7 @@ func (t *keycloakConnectionTester) TestConnection(
 		t.log.Warn("Failed to create test Keycloak client",
 			logger.Str("server_url", serverURL),
 			logger.Err(err))
-		return &clientCreationError{err: errors.New("connection failed")}
+		return nil, &clientCreationError{err: errors.New("connection failed")}
 	}
 	defer func() {
 		if closeErr := client.Close(); closeErr != nil {
@@ -254,10 +261,19 @@ func (t *keycloakConnectionTester) TestConnection(
 	// Test authentication by checking if we can authenticate
 	if !client.IsHealthy(ctx) {
 		// Return regular error for authentication failure (200 OK with error status)
-		return fmt.Errorf("authentication failed")
+		return nil, fmt.Errorf("authentication failed")
 	}
 
-	return nil
+	accessCtx, cancelAccess := context.WithTimeout(requestCtx, testAccessTimeout)
+	defer cancelAccess()
+	report, err := client.CheckMonitoringAccess(accessCtx)
+	if err != nil {
+		t.log.Warn("Could not check the test client's roles",
+			logger.Str("server_url", serverURL),
+			logger.Err(err))
+		return nil, nil
+	}
+	return report, nil
 }
 
 // connectionTesterLoggerAdapter adapts *logger.Logger to keycloakadmin.Logger

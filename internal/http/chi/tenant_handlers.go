@@ -3,7 +3,9 @@ package chi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/DefensePoint/keycloak-monitoring/internal/logger"
 	"github.com/DefensePoint/keycloak-monitoring/internal/rbac"
 	"github.com/DefensePoint/keycloak-monitoring/internal/tenant"
+	"github.com/DefensePoint/keycloak-monitoring/pkg/keycloakadmin"
 )
 
 var _ = dto.ErrorResponse{}     // ensure dto import for swagger
@@ -21,7 +24,10 @@ var _ = domain.KeycloakTenant{} // ensure domain import for swagger
 
 // KeycloakConnectionTester defines the interface for testing Keycloak connections.
 type KeycloakConnectionTester interface {
-	TestConnection(ctx context.Context, serverURL, adminRealm, clientID, clientSecret string) error
+	// TestConnection connects and authenticates, then checks the monitoring
+	// roles the client holds. A nil report with a nil error means the client
+	// authenticated but its roles could not be checked.
+	TestConnection(ctx context.Context, serverURL, adminRealm, clientID, clientSecret string) (*keycloakadmin.AccessReport, error)
 
 	// ValidateServerURL applies the SSRF policy to a server URL without
 	// attempting authentication. Returns nil if the URL is acceptable;
@@ -495,12 +501,12 @@ func (h *TenantHandlers) getTenantHealth(w http.ResponseWriter, r *http.Request)
 // testConnection handles POST /api/tenants/test-connection
 //
 //	@Summary		Test Keycloak connection
-//	@Description	Tests connection to a Keycloak server with the provided credentials
+//	@Description	Tests connection to a Keycloak server with the provided credentials, then checks the monitoring roles the client holds (view-realm, view-users, view-clients, view-events, view-identity-providers) in each realm Keycloak lists for it. status is "success" when every listed realm has all of them, "warning" when the client authenticated but lacks roles, cannot list realms, has its token rejected by the Admin API (401, as Red Hat build of Keycloak 26.6.9 and later do without the kc-admin-api client scope), or some roles could not be checked, and "error" when authentication failed. access lists the realms and the roles missing or not checked in each.
 //	@Tags			tenants
 //	@Accept			json
 //	@Produce		json
 //	@Param			request	body		requests.TestTenantConnection	true	"Connection test request"
-//	@Success		200		{object}	object{status=string,message=string}
+//	@Success		200		{object}	object{status=string,message=string,access=keycloakadmin.AccessReport}
 //	@Failure		400		{object}	object{status=string,message=string,error=string}	"Client creation failed"
 //	@Failure		401		{object}	dto.ErrorResponse
 //	@Failure		503		{object}	object{status=string,message=string}	"Connection testing unavailable"
@@ -532,7 +538,7 @@ func (h *TenantHandlers) testConnection(w http.ResponseWriter, r *http.Request) 
 	}
 
 	ctx := r.Context()
-	err := h.connectionTester.TestConnection(
+	report, err := h.connectionTester.TestConnection(
 		ctx,
 		dto.ServerURL,
 		adminRealm,
@@ -565,14 +571,70 @@ func (h *TenantHandlers) testConnection(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	status, message := describeAccess(report)
 	h.log.Info("Keycloak connection test successful",
 		logger.Str("server_url", dto.ServerURL),
-		logger.Str("admin_realm", adminRealm))
+		logger.Str("admin_realm", adminRealm),
+		logger.Str("roles", status))
 
-	httputil.RespondJSON(w, h.log, http.StatusOK, map[string]interface{}{
-		"status":  "success",
-		"message": "Successfully connected and authenticated with Keycloak",
-	})
+	reply := map[string]interface{}{
+		"status":  status,
+		"message": message,
+	}
+	if report != nil {
+		reply["access"] = report
+	}
+	httputil.RespondJSON(w, h.log, http.StatusOK, reply)
+}
+
+// describeAccess turns the role check of a client that authenticated into the
+// test's status and message.
+func describeAccess(report *keycloakadmin.AccessReport) (status, message string) {
+	const connected = "Connected and authenticated with Keycloak"
+	needs := "Monitoring needs " + strings.Join(keycloakadmin.MonitoringRoles, ", ") + " in each realm."
+	if report == nil {
+		return "warning", connected + ", but could not check the client's roles. " + needs
+	}
+	if report.TokenRejected {
+		return "warning", connected + ", but the Admin API rejected the client's token (401), so nothing will be monitored. " +
+			"On Red Hat build of Keycloak 26.6.9 and later, add the kc-admin-api client scope to the client."
+	}
+	if !report.CanListRealms {
+		return "warning", connected + ", but the client cannot list any realm: it has no admin roles, or its access token does not carry them, so nothing will be monitored. " + needs
+	}
+	if len(report.Realms) == 0 {
+		return "warning", connected + ", but Keycloak lists no realm for the client. " + needs
+	}
+
+	var missing, unchecked, names []string
+	for _, realm := range report.Realms {
+		names = append(names, realm.Realm)
+		if len(realm.MissingRoles) > 0 {
+			missing = append(missing, fmt.Sprintf("%s (%s)", realm.Realm, strings.Join(realm.MissingRoles, ", ")))
+		}
+		if len(realm.UncheckedRoles) > 0 {
+			unchecked = append(unchecked, fmt.Sprintf("%s (%s)", realm.Realm, strings.Join(realm.UncheckedRoles, ", ")))
+		}
+	}
+	if len(missing) == 0 && len(unchecked) == 0 {
+		return "success", fmt.Sprintf("%s. The client has every monitoring role in the %s it can see: %s.",
+			connected, plural(len(names), "realm"), strings.Join(names, ", "))
+	}
+	var parts []string
+	if len(missing) > 0 {
+		parts = append(parts, "the client is missing roles in "+strings.Join(missing, "; "))
+	}
+	if len(unchecked) > 0 {
+		parts = append(parts, "it could not check "+strings.Join(unchecked, "; "))
+	}
+	return "warning", connected + ", but " + strings.Join(parts, ", and ") + ". " + needs
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // Ensure TenantHandlers implements RouteRegistrar
