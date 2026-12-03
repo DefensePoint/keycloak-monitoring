@@ -622,6 +622,81 @@ func TestGetEventWireLevelOmitsRawData(t *testing.T) {
 	}
 }
 
+func TestGetEventReturnsTheRiskExplanation(t *testing.T) {
+	reader := &mockEventReader{
+		getFn: func(context.Context, string, string) (*domain.Event, error) {
+			row := eventInRealm(1, "ev-1", "prod", time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC))
+			row.RiskExplanation = &domain.RiskExplanation{
+				Mode: "weight",
+				// The reasons are text from a monitored system: a control
+				// character in one must not reach the client.
+				Reasons: []string{"2 signal(s) differ from this user's norm.", "Raising to\x00 Risk 3."},
+			}
+			return row, nil
+		},
+	}
+	ts := eventServer(t, permsWithPolicies(nil), reader)
+
+	var out eventSummary
+	callToolOK(t, ts, "get_event", map[string]any{"tenant": "tenant-a", "event_id": "ev-1"}, &out)
+
+	if out.RiskExplanation == nil {
+		t.Fatal("risk_explanation is absent, want the event's explanation")
+	}
+	if out.RiskExplanation.Mode != "weight" {
+		t.Errorf("mode = %q, want weight", out.RiskExplanation.Mode)
+	}
+	want := []string{"2 signal(s) differ from this user's norm.", "Raising to Risk 3."}
+	if !slices.Equal(out.RiskExplanation.Reasons, want) {
+		t.Errorf("reasons = %q, want %q", out.RiskExplanation.Reasons, want)
+	}
+}
+
+func TestGetEventWithoutRiskExplanationOmitsTheField(t *testing.T) {
+	reader := &mockEventReader{
+		getFn: func(context.Context, string, string) (*domain.Event, error) {
+			return eventInRealm(1, "ev-1", "prod", time.Now().UTC()), nil
+		},
+	}
+	ts := eventServer(t, permsWithPolicies(nil), reader)
+
+	res := callToolResult(t, ts, "get_event", map[string]any{"tenant": "tenant-a", "event_id": "ev-1"})
+	raw, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatalf("marshal structured content: %v", err)
+	}
+	if strings.Contains(string(raw), "risk_explanation") {
+		t.Errorf("output carries risk_explanation for an event with none: %s", raw)
+	}
+}
+
+// A listing page does not carry every login's reasons; get_event does.
+func TestListEventsOmitsTheRiskExplanation(t *testing.T) {
+	reader := &mockEventReader{
+		listKeysetFn: func(context.Context, *events.ListOptions, *events.KeysetPosition) (*events.KeysetPage, error) {
+			row := eventInRealm(1, "ev-1", "prod", time.Now().UTC())
+			row.RiskExplanation = &domain.RiskExplanation{Mode: "weight", Reasons: []string{"a reason"}}
+			return &events.KeysetPage{
+				Events: []*domain.Event{row},
+				Last:   &events.KeysetPosition{Timestamp: row.Timestamp, ID: row.ID},
+			}, nil
+		},
+	}
+	ts := eventServer(t, permsWithPolicies(nil), reader)
+
+	res := callToolResult(t, ts, "list_events", map[string]any{"tenant": "tenant-a"})
+	if res.IsError {
+		t.Fatalf("list_events returned tool error: %+v", res.Content)
+	}
+	raw, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatalf("marshal structured content: %v", err)
+	}
+	if strings.Contains(string(raw), "risk_explanation") {
+		t.Errorf("list_events carries risk_explanation: %s", raw)
+	}
+}
+
 func TestGetEventMissingForeignAndDisallowedRealmIndistinguishable(t *testing.T) {
 	missing := &mockEventReader{
 		getFn: func(context.Context, string, string) (*domain.Event, error) {

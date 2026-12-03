@@ -3,6 +3,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -452,6 +453,15 @@ func (r *Repository) ReconcileAMFAMerges(ctx context.Context) (int64, error) {
 			    system_language = a.system_language,
 			    screen_resolution = a.screen_resolution,
 			    risk_level = COALESCE(k.risk_level, a.risk_level),
+			    -- The reasons belong to the level: only AMFA has them, so they
+			    -- come from the AMFA row whichever side supplied the level.
+			    --
+			    -- COALESCE, so a merge never erases reasons already stored. The
+			    -- mirror re-reads the newest AMFA event every cycle and it is
+			    -- merged again; if that read comes without reasons (an engine
+			    -- rolled back to a release that does not send them), a plain
+			    -- assignment would replace the stored ones with NULL.
+			    risk_explanation = COALESCE(a.risk_explanation, k.risk_explanation),
 			    raw_data = COALESCE(k.raw_data, a.raw_data),
 			    -- The AMFA mirror resolves these against Keycloak when it writes
 			    -- its row; the Keycloak monitor takes them from the event payload
@@ -556,10 +566,38 @@ const amfaReconcileLockKey = "events:amfa-reconcile"
 
 // amfaMergeFallbackAfter is how long an AMFA row waits for the Keycloak row of
 // its own type before it is merged onto the other Keycloak rows carrying its
-// amfa_event_id. The two mirrors poll independently (every 30s by default), so
-// a login's LOGIN can reach the table a poll after its AMFA row; this is ten
-// such polls.
+// amfa_event_id. The two mirrors poll independently (the Keycloak one every
+// 30s by default), so a login's LOGIN can reach the table a poll after its
+// AMFA row; this is ten such polls.
 const amfaMergeFallbackAfter = 5 * time.Minute
+
+// decodeRiskExplanation reads the risk_explanation column. A NULL column, a
+// value that is not the expected object, and one with no reasons all read as
+// nil: there is nothing to show, and one unreadable value must not fail the
+// listing it is part of.
+func decodeRiskExplanation(raw []byte) *domain.RiskExplanation {
+	if len(raw) == 0 {
+		return nil
+	}
+	var explanation domain.RiskExplanation
+	if err := json.Unmarshal(raw, &explanation); err != nil || len(explanation.Reasons) == 0 {
+		return nil
+	}
+	return &explanation
+}
+
+// encodeRiskExplanation is the column value for an explanation: NULL (a nil
+// slice) when there is none.
+func encodeRiskExplanation(explanation *domain.RiskExplanation) []byte {
+	if explanation == nil || len(explanation.Reasons) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(explanation)
+	if err != nil {
+		return nil
+	}
+	return raw
+}
 
 // toDomainEvent converts a database Event to a domain Event.
 func toDomainEvent(event *database.Event) *domain.Event {
@@ -571,6 +609,7 @@ func toDomainEvent(event *database.Event) *domain.Event {
 	if len(event.RawData) > 0 {
 		rawDataStr = string(event.RawData)
 	}
+	riskExplanation := decodeRiskExplanation(event.RiskExplanation)
 
 	return &domain.Event{
 		ID:               event.ID,
@@ -595,6 +634,7 @@ func toDomainEvent(event *database.Event) *domain.Event {
 		UpdatedAt:        event.UpdatedAt,
 		AMFAEventID:      event.AMFAEventID,
 		RiskLevel:        event.RiskLevel,
+		RiskExplanation:  riskExplanation,
 		FinalStatus:      event.FinalStatus,
 		IsVPN:            event.IsVPN,
 		Country:          event.Country,
@@ -619,6 +659,7 @@ func toDBEvent(event *domain.Event) *database.Event {
 	if event.RawData != "" {
 		rawDataBytes = []byte(event.RawData)
 	}
+	riskExplanation := encodeRiskExplanation(event.RiskExplanation)
 
 	return &database.Event{
 		ID:               event.ID,
@@ -643,6 +684,7 @@ func toDBEvent(event *domain.Event) *database.Event {
 		UpdatedAt:        event.UpdatedAt,
 		AMFAEventID:      event.AMFAEventID,
 		RiskLevel:        event.RiskLevel,
+		RiskExplanation:  riskExplanation,
 		FinalStatus:      event.FinalStatus,
 		IsVPN:            event.IsVPN,
 		Country:          event.Country,

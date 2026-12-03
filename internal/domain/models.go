@@ -35,18 +35,28 @@ type Event struct {
 
 	// AMFA-specific fields, set only for events that have an AMFA counterpart
 	// (mirrored or merged from a tenant's Adaptive MFA database); nil otherwise.
-	RiskLevel        *int     `json:"risk_level,omitempty"`
-	FinalStatus      *string  `json:"final_status,omitempty"`
-	IsVPN            *bool    `json:"is_vpn,omitempty"`
-	Country          *string  `json:"country,omitempty"`
-	City             *string  `json:"city,omitempty"`
-	Lat              *float64 `json:"lat,omitempty"`
-	Long             *float64 `json:"long,omitempty"`
-	OperatingSystem  *string  `json:"operating_system,omitempty"`
-	Browser          *string  `json:"browser,omitempty"`
-	Device           *string  `json:"device,omitempty"`
-	SystemLanguage   *string  `json:"system_language,omitempty"`
-	ScreenResolution *string  `json:"screen_resolution,omitempty"`
+	RiskLevel *int `json:"risk_level,omitempty"`
+	// RiskExplanation is AMFA's account of why RiskLevel came out as it did.
+	// Nil when AMFA reported none: see amfa.EventRow.RiskExplanation.
+	RiskExplanation  *RiskExplanation `json:"risk_explanation,omitempty"`
+	FinalStatus      *string          `json:"final_status,omitempty"`
+	IsVPN            *bool            `json:"is_vpn,omitempty"`
+	Country          *string          `json:"country,omitempty"`
+	City             *string          `json:"city,omitempty"`
+	Lat              *float64         `json:"lat,omitempty"`
+	Long             *float64         `json:"long,omitempty"`
+	OperatingSystem  *string          `json:"operating_system,omitempty"`
+	Browser          *string          `json:"browser,omitempty"`
+	Device           *string          `json:"device,omitempty"`
+	SystemLanguage   *string          `json:"system_language,omitempty"`
+	ScreenResolution *string          `json:"screen_resolution,omitempty"`
+}
+
+// RiskExplanation is the AMFA engine's account of why a login got its risk
+// level: the scoring mode it ran in and its ordered, plain-English steps.
+type RiskExplanation struct {
+	Mode    string   `json:"mode"`
+	Reasons []string `json:"reasons"`
 }
 
 // AuthMethod represents the authentication method used for a user

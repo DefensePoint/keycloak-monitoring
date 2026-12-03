@@ -61,7 +61,10 @@ type Event struct {
 
 	// AMFA-specific fields (nullable; populated for events that have an AMFA
 	// counterpart, mirrored or merged from a tenant's Adaptive MFA database)
-	RiskLevel        *int     `gorm:"index"`
+	RiskLevel *int `gorm:"index"`
+	// RiskExplanation is AMFA's reasons for RiskLevel as JSON
+	// ({"mode": ..., "reasons": [...]}); NULL when AMFA reported none.
+	RiskExplanation  []byte   `gorm:"type:jsonb"`
 	FinalStatus      *string  `gorm:"type:text"`
 	IsVPN            *bool    `gorm:"column:is_vpn"`
 	Country          *string  `gorm:"type:text"`

@@ -349,6 +349,13 @@ Cursor contract:
 
 Returns a single event in the `list_events` shape. The raw event payload is never included.
 
+For a login AMFA scored, the event also carries `risk_explanation`, which says why it got its `risk_level`:
+
+- `mode`: the scoring mode the AMFA engine used (`weight`, `bayesian`, or `history-gate` when the account had too little login history to profile).
+- `reasons`: the engine's ordered, plain-English decision steps.
+
+`risk_explanation` is absent when AMFA stored no reasons for the event: it has no risk decision, it was scored before the AMFA engine recorded them, or the tenant reads AMFA over the database transport. See [Why a login got its risk level](../../docs/amfa-integration.md#why-a-login-got-its-risk-level). `list_events` never returns it, so to explain a login, find it with `list_events` and call `get_event` with its `event_id`.
+
 ### get_event_stats
 
 | Parameter | Type | Required | Description |

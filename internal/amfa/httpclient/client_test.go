@@ -162,6 +162,10 @@ func TestEventRowMapsEveryField(t *testing.T) {
 				Lat: &lat, Long: &long, IsVPN: true, RiskLevel: &risk,
 				FinalStatus: &status, OperatingSystem: &os, Browser: &browser,
 				Device: &device, SystemLanguage: &lang, ScreenResolution: &res,
+				RiskExplanation: &amfa.RiskExplanation{
+					Mode:    "weight",
+					Reasons: []string{"2 signal(s) differ from this user's norm: browser and device.", "Raising to Risk 2."},
+				},
 			}},
 			Total: 1,
 		})
@@ -191,6 +195,8 @@ func TestEventRowMapsEveryField(t *testing.T) {
 		{"Long", got.Long != nil && *got.Long == long},
 		{"IsVPN", got.IsVPN},
 		{"RiskLevel", got.RiskLevel != nil && *got.RiskLevel == risk},
+		{"RiskExplanation", got.RiskExplanation != nil && got.RiskExplanation.Mode == "weight" &&
+			len(got.RiskExplanation.Reasons) == 2 && got.RiskExplanation.Reasons[1] == "Raising to Risk 2."},
 		{"FinalStatus", got.FinalStatus != nil && *got.FinalStatus == status},
 		{"OperatingSystem", got.OperatingSystem != nil && *got.OperatingSystem == os},
 		{"Browser", got.Browser != nil && *got.Browser == browser},
@@ -228,6 +234,39 @@ func TestNullableFieldsStayNil(t *testing.T) {
 	got := rows[0]
 	if got.RiskLevel != nil || got.FinalStatus != nil || got.UserID != nil || got.Country != nil {
 		t.Error("absent fields should decode as nil, not zero values")
+	}
+	// An engine that predates stored explanations sends no risk_explanation
+	// key at all, as here.
+	if got.RiskExplanation != nil {
+		t.Errorf("RiskExplanation = %+v, want nil when AMFA sends none", got.RiskExplanation)
+	}
+}
+
+func TestRiskExplanationWithoutReasonsIsNil(t *testing.T) {
+	// A null explanation and one with no reasons both mean there is nothing
+	// to show, and must not reach the UI as an empty "why" section.
+	for name, value := range map[string]any{
+		"null":       nil,
+		"no reasons": map[string]any{"mode": "weight", "reasons": []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newTestClient(t, &recorder{}, func(w http.ResponseWriter, _ *http.Request, _ int) {
+				writeJSON(t, w, map[string]any{
+					"items": []map[string]any{{
+						"event_id": "9f2c", "event_time": "2026-08-19T04:12:07Z",
+						"event_type": "LOGIN", "risk_level": 2, "risk_explanation": value,
+					}},
+					"total": 1,
+				})
+			})
+			rows, err := c.ListEventsSince(context.Background(), "realm-a", time.Now(), 10)
+			if err != nil {
+				t.Fatalf("ListEventsSince: %v", err)
+			}
+			if rows[0].RiskExplanation != nil {
+				t.Errorf("RiskExplanation = %+v, want nil", rows[0].RiskExplanation)
+			}
+		})
 	}
 }
 
