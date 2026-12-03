@@ -62,6 +62,9 @@ temp/
 # Sensitive files
 .env
 .env.*
+# The template has no values to hide, and the deployments/local tests read it
+# inside the backend-builder stage (container-ci.yml). No runtime image copies it.
+!.env.example
 *.key
 *.pem
 *.p12

@@ -100,11 +100,9 @@ services:
         condition: service_healthy
 
   amfa-engine:
-    # The published engine. The image is built for linux/amd64 only; on an
-    # ARM machine, such as Apple silicon, Docker runs it emulated, which makes
-    # its first start slower.
-    image: ghcr.io/defensepoint/keycloak-adaptive-mfa-engine:1.2.0@sha256:a638af35c523b2c1fcc91cf08a96c12cd4c6ee49a0c2f26b79c54c2db465c3a4
-    platform: linux/amd64
+    # The published engine, for linux/amd64 and linux/arm64: Docker pulls the
+    # one that matches the machine.
+    image: ghcr.io/defensepoint/keycloak-adaptive-mfa-engine:1.3.0@sha256:1d5557f5ec81a427d0093cfd73745dce9bd126d9756d6e06023ef179720a0e7d
     container_name: ${COMPOSE_PROJECT_NAME:-kmt-demo}-amfa-engine
     profiles: [amfa]
     network_mode: service:keycloak-amfa
@@ -124,12 +122,11 @@ services:
       OIDC_EXPECTED_AUDIENCE: amfa
       OIDC_VERIFY_AUDIENCE: "true"
       AMFA_WEBHOOK_AUDIENCE: amfa-webhook-event
-      # 1.2.0 defaults to 4 decisions per user a minute; past that a login takes
-      # the realm's fallback risk level instead of the engine's decision.
+      # 30 decisions per user a minute, the engine's default since 1.3.0, set
+      # here so the demo's seeding does not depend on it.
       RATE_LIMIT: "true"
       RATE_LIMIT_MAX_REQ: "30"
-      # Each worker holds its own copy of the bundled IP data in 1.2.0, about
-      # 250 MB; two are plenty for a demo.
+      # Two workers are plenty for a demo.
       WORKERS: "2"
       LOG_LEVEL: INFO
     healthcheck:
