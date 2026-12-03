@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.7
 # Keycloak with the Adaptive MFA plugin and its admin UI, for the bundled demo's
-# AMFA tenant (make docker-demo-up AMFA=1). The JARs are the published 1.1.0
-# release assets, the versions the AMFA engine 1.2.0 quick start pins; each
+# AMFA tenant (make docker-demo-up AMFA=1). The JARs are the published plugin
+# 1.1.1 and admin UI 1.2.0 release assets, the versions the AMFA engine 1.3.0
+# quick start pins; each
 # build checks them against these digests, so a wrong or truncated download
 # fails the build instead of Keycloak.
 #
@@ -9,15 +10,15 @@
 FROM quay.io/keycloak/keycloak:26.6.3@sha256:9b0330756022422149aa6502eb2def8cd47c6e1b000c7c65cdb13e7c0133e992
 
 ADD --chown=keycloak:keycloak \
-    --checksum=sha256:7bee0e71b82a1d5696ebca4f4063c781e2b9213adfefe9730c7f5552fbf7ba94 \
-    https://github.com/DefensePoint/keycloak-adaptive-mfa/releases/download/v1.1.0/keycloak-adaptive-mfa.jar \
+    --checksum=sha256:dbeb634d17aa8bc39b8d7c4a98c78caea16b8294cbc4094e1f8bdf6ae7f41dd8 \
+    https://github.com/DefensePoint/keycloak-adaptive-mfa/releases/download/v1.1.1/keycloak-adaptive-mfa.jar \
     /opt/keycloak/providers/keycloak-adaptive-mfa.jar
 # Named like the built-in admin console JAR so it replaces it.
 ADD --chown=keycloak:keycloak \
-    --checksum=sha256:bf39d4617a1721ddf00da37bcf7a6c594fd29dde3c5c4b5839466e965669c228 \
-    https://github.com/DefensePoint/keycloak-adaptive-mfa-admin-ui/releases/download/v1.1.0/keycloak-admin-ui-amfa.jar \
+    --checksum=sha256:25fde2d92fef31b42de63aefc8a9e14e078e3e41bbbc010c27319bc05e29d837 \
+    https://github.com/DefensePoint/keycloak-adaptive-mfa-admin-ui/releases/download/v1.2.0/keycloak-admin-ui-amfa.jar \
     /opt/keycloak/providers/keycloak-admin-ui-26.6.3.jar
-# The plugin's runtime dependency, at the version the 1.1.0 release was built against.
+# The plugin's runtime dependency, at the version the 1.1.1 release was built against.
 ADD --chown=keycloak:keycloak \
     --checksum=sha256:f9ea1043ad66dbd8e0c4dd7b7a9cdce5bf2d86fab1ce33aace1ad4d56bd1270b \
     https://repo1.maven.org/maven2/io/vavr/vavr/1.0.1/vavr-1.0.1.jar \

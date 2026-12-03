@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - An event's details show why AMFA gave the login its risk level, and the MCP `get_event` tool returns it. Before, KMT had only the level, so answering "why was this login Risk 3" meant turning on debug logging in the AMFA engine and finding the login there. The dialog's **AMFA Details** now has **Why this risk level**: the engine's own ordered steps for that decision, such as which signals differed from the user's norm and what raised or lowered the level, with the scoring mode. The same data is `risk_explanation` (`mode` and `reasons`) on the tenant events API (`/api/tenants/{tenantID}/events` and `/api/tenants/{tenantID}/events/{eventID}`) and on `get_event`; `list_events` does not return it. KMT shows what the engine recorded and does not work the reasons out itself, so it needs an AMFA engine that stores them (the release after 1.3.0) read over its monitoring API (`amfa.api.base_url`). A login scored before that engine upgrade, or read over the database transport, keeps its level and the dialog says the reasons were not recorded. The `events` table gets a nullable `risk_explanation` column on startup. See [Why a login got its risk level](docs/amfa-integration.md#why-a-login-got-its-risk-level).
+
+### Changed
+
+- The AMFA mirror polls every 20 seconds by default instead of 30. A login's AMFA details (location, VPN flag, device, and now the reasons for its risk level) reach its event on the mirror's next poll, so they trail the login's row by up to 20 seconds instead of 30. A deployment that sets `keycloak.global.amfa_mirror.poll_interval` keeps its value; one that leaves it out moves to 20 seconds on upgrade, which is one and a half times the AMFA requests per realm and merge passes over the events table. Set `poll_interval: 30s` to keep the earlier behaviour.
+
+## [2.2.0] - 2026-12-03
+
+### Added
+
 - **Test connection** checks the monitoring client's roles, and the tenant form has a **Test connection** button. Before, the test only checked that a token was issued, so a client without `view-realm` or `view-events` passed and the tenant then showed nothing. It now checks `view-realm`, `view-users`, `view-clients`, `view-events` and `view-identity-providers` in each realm Keycloak lists for the client, by making the calls the monitors make (and, where those calls cannot tell, such as `query-users` on Keycloak 25 and earlier, from the roles in the client's token), and answers `warning` with the missing roles per realm, or that the client cannot list any realm, or that the Admin API rejected its token, as Red Hat build of Keycloak 26.6.9 and later do for a client without the `kc-admin-api` client scope. The reply of `POST /api/tenants/test-connection` gains an `access` field with the realms and their missing roles, and its `status` can now be `warning` besides `success` and `error`. The setup docs add `view-identity-providers` to the scoped roles, since the identity provider checks need it.
 - `make docker-demo-up AMFA=1` adds an AMFA tenant to the bundled demo: a Keycloak 26.6 with the Adaptive MFA plugin and admin UI 1.1.0, the AMFA engine 1.2.0 with its own PostgreSQL and Redis, and a Mailpit for the email step-up codes. Its `test-amfa` realm is the engine's 1.2.0 test realm with a login user, `alice`. KMT reads it over the engine's monitoring API, with the AMFA mirror, the AMFA alert checks and the AMFA fallback check on, and the first start seeds 15 users and about 730 AMFA logins over 30 days, so the AMFA KPI cards and map have data. The browser, the plugin and the engine all reach that Keycloak at `http://localhost:18082`, so no hosts file entry or certificate is needed. Without `AMFA=1` the demo is unchanged, and the tenant shows as disabled. `amfa-demo/seed.sh` takes `SKIP_RO_ROLE=1` for a KMT that reads AMFA over the API.
 - The bundled demo has data from the start. Each Keycloak's `demo` realm is imported from `deployments/local/demo-realm.json`, with three users (`demo-alice`, `demo-bob`, `demo-carol`, passwords in `docs/setup.md`) and a `demo-app` client for password logins; a `demo` realm kept from an earlier demo gets the users and client it lacks. Every start logs the demo users in once and adds a wrong-password and an unknown-user login, so the Events page and the metrics show activity; a demo user whose password was changed in Keycloak is skipped with a warning. The configuration and event checks are on in the demo's `config.bundled.yaml`, polled every minute, so the Alerts page lists what they find in the demo Keycloaks.
@@ -19,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The AMFA mirror polls every 20 seconds by default instead of 30. A login's AMFA details (location, VPN flag, device, and now the reasons for its risk level) reach its event on the mirror's next poll, so they trail the login's row by up to 20 seconds instead of 30. A deployment that sets `keycloak.global.amfa_mirror.poll_interval` keeps its value; one that leaves it out moves to 20 seconds on upgrade, which is one and a half times the AMFA requests per realm and merge passes over the events table. Set `poll_interval: 30s` to keep the earlier behaviour.
+- The bundled demo's AMFA tenant runs the Adaptive MFA plugin 1.1.1, its admin UI 1.2.0 and the AMFA engine 1.3.0, instead of 1.1.0, 1.1.0 and 1.2.0. The engine image is now published for linux/arm64 too, so on Apple silicon Docker runs it natively instead of emulating amd64.
 
 ### Fixed
 
@@ -134,6 +143,7 @@ Everyone signs in once more after upgrading: sessions from 2.0.0 carry no accoun
 - Docker Compose deployment with multi-stage builds
 - SECURITY.md, CODE_OF_CONDUCT.md, and CONTRIBUTING.md
 
+[2.2.0]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.2.0
 [2.1.0]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.1.0
 [2.0.2]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.0.2
 [2.0.1]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.0.1
