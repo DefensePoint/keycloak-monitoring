@@ -68,9 +68,9 @@ make docker-demo-up AMFA=1
 
 adds a third tenant, `Bundled Keycloak with AMFA`: a Keycloak 26.6 with the
 [Adaptive MFA](https://github.com/DefensePoint/keycloak-adaptive-mfa) plugin and
-its admin UI (1.1.0), the [AMFA engine](https://github.com/DefensePoint/keycloak-adaptive-mfa-engine)
-1.2.0 with its own PostgreSQL and Redis, and a Mailpit that catches the email
-step-up codes. Its `test-amfa` realm is the engine's 1.2.0 test realm
+its admin UI (plugin 1.1.1, admin UI 1.2.0), the [AMFA engine](https://github.com/DefensePoint/keycloak-adaptive-mfa-engine)
+1.3.0 with its own PostgreSQL and Redis, and a Mailpit that catches the email
+step-up codes. Its `test-amfa` realm is the engine's 1.3.0 test realm
 (`deployments/local/amfa/test-amfa-realm.json`, with `frontendUrl`,
 `adaptiveAuthEndpoint` and the `test-login` redirect changed for this stack, and
 the user `alice` added). KMT reads it over the engine's monitoring API, with the
@@ -90,8 +90,8 @@ monitoring API, AMFA does not total its KPIs across all realms. A first login as
 it with its risk level.
 
 It needs about 2 GB more Docker memory than the plain demo. The engine image is
-built for linux/amd64 only, so on an ARM machine, such as Apple silicon, Docker
-runs it emulated, and its first start is slower. Pass `AMFA=1` to every
+built for linux/amd64 and linux/arm64, so it runs natively on Apple silicon too.
+Pass `AMFA=1` to every
 `docker-demo-up` and `docker-demo-restart`; without it the AMFA containers stay
 stopped and the tenant shows as disabled. `docker-demo-down`, `-clean` and
 `-logs` cover the AMFA containers either way.
