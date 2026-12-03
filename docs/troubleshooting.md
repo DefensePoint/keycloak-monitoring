@@ -311,13 +311,16 @@ authentication failed: unauthorized_client / invalid_client
 
 4. **If the token issues but Admin API calls return 403**, the service account
    is missing roles:
-   - Assign the master `admin` role (cross-realm), or the four scoped read roles
-     `view-realm`, `view-users`, `view-clients` and `view-events` for each
-     monitored realm, from that realm's `<realm>-realm` client in the admin
-     realm
+   - Assign the master `admin` role (cross-realm), or the five scoped read roles
+     `view-realm`, `view-users`, `view-clients`, `view-events` and
+     `view-identity-providers` for each monitored realm, from that realm's
+     `<realm>-realm` client in the admin realm
+   - **Test connection** on the tenant form lists, per realm, the roles the
+     client is missing. See
+     [checking the roles](keycloak-setup.md#checking-the-roles)
    - Health DOWN with a 403 from `/admin/serverinfo` means the service account
-     has no roles at all. **Test connection** still passes, because it only
-     checks that a token is issued
+     has no roles at all. **Test connection** then warns that the client cannot
+     list any realm
    - A missing role does not always give a 403. Without `view-clients` the
      client count is 0 and the realm page's Clients panel shows "No clients
      found". Without `view-users`, or with `query-users` in its place, the

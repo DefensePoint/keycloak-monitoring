@@ -122,6 +122,15 @@ type KeycloakTenant struct {
 
 	Amfa *TenantAmfa `json:"amfa,omitempty"`
 
+	// KeycloakVersion is the Keycloak version an operator entered for this
+	// tenant. The update check uses it only while Keycloak does not report its
+	// own version, as Keycloak 26.7 and later, and Red Hat build of Keycloak
+	// 26.6.9, do for a client without master realm administration roles.
+	// KeycloakVersionSetAt is when it was last changed, so a page can show how
+	// old it is.
+	KeycloakVersion      string     `json:"keycloak_version,omitempty"`
+	KeycloakVersionSetAt *time.Time `json:"keycloak_version_set_at,omitempty"`
+
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -210,7 +219,7 @@ type KeycloakRealmInfo struct {
 	EnabledEventTypes         []string  `json:"enabled_event_types,omitempty"`
 	AdminEventsEnabled        bool      `json:"admin_events_enabled"`
 	AdminEventsDetailsEnabled bool      `json:"admin_events_details_enabled"`
-	LastChecked               time.Time `json:"last_checked"`
+	LastChecked               time.Time `json:"last_checked,omitzero"` // zero for a realm never read
 	IsHealthy                 bool      `json:"is_healthy"`
 	HealthMessage             string    `json:"health_message,omitempty"`
 	// UnreadableSince is when the monitoring client stopped being able to

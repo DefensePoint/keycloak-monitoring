@@ -149,10 +149,9 @@ polling worker` line shows it, the setting did not apply.
    0 sessions. Its card on the Realms page shows **Users** and **Sessions**
    once a metrics poll has stored them; a card without them has no metrics
    yet. Events need Save events ON in that realm (the section A step "Ensure
-   event logging is ON"). The Dashboard and Events pages keep the window from
-   the moment the range was picked: the Dashboard's **Updated** time keeps
-   moving, but the window does not. To see newer events, pick the range again.
-   Reloading the Events page keeps the old window.
+   event logging is ON"). With a range such as **Last 7 days**, new events
+   appear without picking the range again: on each auto-refresh, and at once
+   on the Events page's **Refresh**. A custom range stays fixed.
 
 4. **Time range.** Use one tenant with **All Realms** selected.
    1. Precondition: the last 7 days hold at least one `LOGIN` or
@@ -169,12 +168,15 @@ polling worker` line shows it, the setting did not apply.
       are current counts and change only when a metrics poll lands in between.
    3. Events page: pick **Last 7 days** explicitly, because the page starts
       from the range last picked on any page. Note the "N total events" figure
-      under the table, then pick **Last 5 minutes**. The total drops, and the
-      `start` and `end` values in the address bar change.
+      under the table, then pick **Last 5 minutes**. The total drops. The
+      address bar holds no `start` and `end` for these ranges, so reloading
+      the page keeps **Last 5 minutes**; only a custom range puts its times
+      there.
    4. Do not compare against **All time**. It shows Total Events for all
       stored events but login counts for the last 24 hours only.
-   5. To see newer events, pick the range again. Reloading the Events page
-      keeps the old window.
+   5. Leave the Events page open on **Last 5 minutes** and make one failed
+      login on a monitored realm. It appears within about 30 seconds without
+      touching the page, and at once after **Refresh**.
 
 5. **SSO sign-in.** If the dashboard uses SSO, **Sign in with SSO** still works
    after PKCE is required on the client (step B.4.4).

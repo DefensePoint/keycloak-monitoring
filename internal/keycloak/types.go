@@ -45,8 +45,9 @@ type RealmSummary struct {
 	EventsEnabled   bool                    `json:"events_enabled"`
 	EventsListeners []string                `json:"events_listeners,omitempty"`
 	Metrics         *domain.KeycloakMetrics `json:"metrics,omitempty"`
-	// LastChecked is when the realm's settings were last read.
-	LastChecked time.Time `json:"last_checked"`
+	// LastChecked is when the realm's settings were last read, left out for
+	// a realm the monitoring client has never read.
+	LastChecked time.Time `json:"last_checked,omitzero"`
 	// UnreadableSince is when the monitoring client stopped being able to
 	// read the realm, omitted while it can; the summary is then as of
 	// LastChecked.
@@ -72,4 +73,33 @@ type VersionCheckResult struct {
 	// upstream release, such as a Red Hat build of Keycloak, and so was not
 	// compared: IsKeycloakOutdated is then always false.
 	VersionComparable bool `json:"version_comparable"`
+	// VersionSource says where CurrentVersion came from: VersionSourceKeycloak,
+	// or VersionSourceTenantSettings when Keycloak reported none and an
+	// operator entered one. Empty when there is no version. VersionSetAt is
+	// when an entered version was set.
+	VersionSource string     `json:"version_source,omitempty"`
+	VersionSetAt  *time.Time `json:"version_set_at,omitempty"`
 }
+
+// Where a VersionCheckResult's version came from.
+const (
+	VersionSourceKeycloak       = "keycloak"
+	VersionSourceTenantSettings = "tenant_settings"
+)
+
+// AMFAFallbackCounts are the logins in a realm the AMFA plugin handled without
+// the engine's decision, read from the decision_source detail it puts on the
+// login's events. Fallback logins continued at the realm's fallback risk level;
+// refused ones were denied because the realm's failure mode is mandatory. Each
+// login counts once, however many of its events carry the detail.
+type AMFAFallbackCounts struct {
+	Fallback int64
+	Refused  int64
+}
+
+// The decision_source values the AMFA plugin sets when it could not use the
+// engine's decision.
+const (
+	DecisionSourceFallback        = "fallback"
+	DecisionSourceUnreachableDeny = "engine_unreachable_denied"
+)

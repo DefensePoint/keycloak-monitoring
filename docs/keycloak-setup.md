@@ -171,9 +171,9 @@ it needs cross-realm read access.
   and a larger blast radius if the secret leaks. This is a deliberate
   operability-over-least-privilege decision.
 
-- **Scoped read roles (least privilege).** Instead of `admin`, assign four read
-  roles for each monitored realm: `view-realm`, `view-users`, `view-clients` and
-  `view-events`. Assign them on the service account from that realm's
+- **Scoped read roles (least privilege).** Instead of `admin`, assign five read
+  roles for each monitored realm: `view-realm`, `view-users`, `view-clients`,
+  `view-events` and `view-identity-providers`. Assign them on the service account from that realm's
   `<realm>-realm` client in the admin realm (`master-realm` for `master`, needed
   only if `master` is monitored). `view-users` already includes `query-users`
   and `query-groups`, and `view-clients` includes `query-clients`, so the query
@@ -181,6 +181,8 @@ it needs cross-realm read access.
   granted these roles (manually or via automation) or it goes unmonitored. See
   [what each scoped role powers](#what-each-scoped-role-powers) and
   [when role changes take effect](#when-role-changes-take-effect).
+  **Test connection** on the tenant form checks them; see
+  [checking the roles](#checking-the-roles).
 
 ##### What each scoped role powers
 
@@ -191,14 +193,22 @@ a client granted on `demo` only. The `view-realm` row and the loss of every
 role in one realm were retested on Keycloak 26.7.5. Rows marked *from the
 code* were not run against Keycloak.
 
+Newer Keycloak answers two calls differently. On Keycloak 26.6.3, 26.7.5 and
+Red Hat build of Keycloak 26.6.6 and 26.6.9, a client without `view-clients`
+is refused the client list with 403 rather than given an empty list, and a
+client with `query-users` alone gets the right user count but an empty user
+list. Keycloak 16.1, 22.0, 24.0 and 25.0 answer as the table says. **Test
+connection** reports both roles as missing on all of them.
+
 | Role | What it powers | When it is missing | Loud or silent |
 |---|---|---|---|
-| `view-realm` | Realm list and realm details, session counts, AMFA detection | Keycloak lists the realm by name only, with no ID and none of its settings, and answers the same when asked for the realm. The platform keeps the realm's last stored row as it was and does not retire it, so the realm stays in the realm list and on the dashboard with its last known settings. The Realms page marks it "Can't read" with the time it was last read, its detail page says so in a banner, and the dashboard no longer counts it as healthy. Metrics and events are still collected, but session counts are stored as 0. Granting `view-realm` again updates the row on the next realm list refresh. With an explicit `realms` list the realm is handled the same way (*from the code*). AMFA detection reports the realm as not using AMFA (*from the code*). | The warning `Monitoring client cannot view this realm's settings; keeping its stored realm information as it was`, once per realm, with the tenant ID and realm, and the info line `Monitoring client can view this realm's settings again` once the role is back. `Failed to get sessions count` on every metrics poll. Health stays UP |
+| `view-realm` | Realm list and realm details, session counts, AMFA detection | Keycloak lists the realm by name only, with no ID and none of its settings, and answers the same when asked for the realm. The platform keeps the realm's last stored row as it was and does not retire it, so the realm stays in the realm list and on the dashboard with its last known settings. The Realms page marks it "Can't read" with the time it was last read, its detail page says so in a banner, and the dashboard no longer counts it as healthy. Metrics and events are still collected, but session counts are stored as 0. A realm the client has never been able to read is stored with its name only, so it is listed and its events are collected; the Realms page marks it "Can't read" with no read time, and its detail page says it has not been read yet and shows no settings. Granting `view-realm` again updates the row on the next realm list refresh. With an explicit `realms` list the realm is handled the same way (*from the code*). AMFA detection reports the realm as not using AMFA (*from the code*). | The warning `Monitoring client cannot view this realm's settings; keeping its stored realm information as it was`, once per realm, with the tenant ID and realm, and the info line `Monitoring client can view this realm's settings again` once the role is back. `Failed to get sessions count` on every metrics poll. Health stays UP |
 | `view-users` | User counts, the Users panel on the realm page, user details, usernames on AMFA events (*from the code*) | `Failed to get users count` is logged on every metrics poll and no metrics are stored for the realm, so its client and session counts stop updating too, and the dashboard keeps showing the last stored values. The users API returns 500, but the page shows no error: the Users panel shows "No users found" next to the last stored user total, and the user details page shows "User not found or unable to load user details". With only `query-users`, user counts are stored as 0, the Users panel shows "No users found" with a total of 0, and nothing is logged by the polls. The user details page shows the same message. | Loud in the logs only; the page shows no error. Silent with only `query-users` |
 | `view-clients` | Client count and the Clients panel on the realm page | Keycloak returns an empty client list instead of an error, because `view-users` already allows listing clients. The platform stores 0 clients and the Clients panel shows "No clients found". `query-clients` alone behaves the same. | Silent |
 | `view-events` | Events, event statistics, login and failed-login counts, event alerts (*from the code*) | Every events poll logs `Failed to fetch events from Keycloak API` for the realm and stores no new events. | Loud |
-| Any one of the four, in any realm (*from the code*; tested with all four and with none) | Health checks, and the Keycloak version, memory and uptime up to Keycloak 26.6 | With no roles at all, health is DOWN with a 403 from `/admin/serverinfo` and a critical `Tenant '<name>' is DOWN` alert is raised. The realm list, metrics and events polls log 403 errors, and no realm is retired. **Test connection** still passes, because it only checks that a token is issued. | Loud |
-| The master **`admin`** role, from Keycloak 26.7 | The Keycloak version, memory and uptime | Keycloak 26.7 leaves the version, memory and uptime out of `/admin/serverinfo` for any client without the master `admin` role; none of the four roles, nor any other read-only master role, brings them back (tested on 26.7.5; 26.6.3 still shows them). The dashboard and the Health page show "Not available" for all three, and the realm page, which shows only memory and uptime, for those two, each with a note that on Keycloak 26.7 and later these details require the master admin role, and the check for a newer Keycloak release is skipped. Events are not affected: when the version is not shown, the platform tells from Keycloak's reply to its first events request whether event times can be read to the millisecond (the log line `Keycloak event time precision` with `from`). | Silent in the logs; the pages say so |
+| `view-identity-providers` | The identity provider metadata check and the identity provider secret expiry check (*from the code*) | The metadata check logs `Failed to check realm` for the realm on each run and checks none of its identity providers. The secret expiry check logs `Failed to list identity providers; judging their secrets by date only`. | Loud in the logs |
+| Any one of the four, in any realm (*from the code*; tested with all four and with none) | Health checks, and the Keycloak version, memory and uptime up to Keycloak 26.6 (except Red Hat build of Keycloak 26.6.9, see the next row) | With no roles at all, health is DOWN with a 403 from `/admin/serverinfo` and a critical `Tenant '<name>' is DOWN` alert is raised. The realm list, metrics and events polls log 403 errors, and no realm is retired. **Test connection** warns that the client cannot list any realm. | Loud |
+| The master **`admin`** role or **`manage-realm`** from `master-realm`, from Keycloak 26.7 and in Red Hat build of Keycloak 26.6.9 | The Keycloak version, memory and uptime | These versions leave the version, memory and uptime out of `/admin/serverinfo` for any client that cannot administer the master realm. The master `admin` realm role brings them back, and so does `manage-realm` from `master-realm` on its own, but both can change the master realm, so neither is a read-only role. None of the four roles does, nor any other read-only master role, nor `manage-realm` for another realm (tested on Keycloak 26.7.5 and Red Hat build of Keycloak 26.6.9; Keycloak 26.6.3 still shows them to the four roles). The dashboard and the Health page show "Not available" for all three, and the realm page, which shows only memory and uptime, for those two, each with a note that Keycloak 26.7 and later show these details only to a master realm administrator. The check for a newer Keycloak release is skipped, unless the tenant's `keycloak_version` is set: the dashboard and the Health page then show that version, marked as entered in the tenant settings and, on the Health page, with the day it was set, and the check uses it. A version Keycloak reports always takes its place. Events are not affected: when the version is not shown, the platform tells from Keycloak's reply to its first events request whether event times can be read to the millisecond (the log line `Keycloak event time precision` with `from`). | Silent in the logs; the pages say so |
 
 A client that loses all four roles in a realm, but keeps roles in another,
 no longer sees that realm in Keycloak's realm list, yet Keycloak still answers
@@ -214,8 +224,46 @@ so it is simply not monitored. A client that loses them keeps `master` listed
 with its last stored row, as above. Health stays UP as long as another realm is
 granted. If `master` was the only granted realm, the client has no roles left,
 so it behaves as in the last row of the table.
-`manage-*` roles are not needed: the four roles above were enough for every
+`manage-*` roles are not needed: the five read roles above are enough for every
 feature.
+
+##### Checking the roles
+
+**Test connection**, on the tenant form and at `POST /api/tenants/test-connection`,
+signs in with the client, then checks the five read roles in each realm Keycloak
+lists for it, by making the calls the monitors make and reading Keycloak's
+answers. One answer is not enough on its own: Keycloak 25 and earlier count 0
+users for a client with `query-users` alone, so for a realm that counts no
+users the test reads `view-users` from the roles in the client's token.
+Nothing is changed, and the tenant does not have to be saved first. On the
+form, an existing tenant's secret must be entered again, since the stored
+secret is never shown.
+
+- **Every role held:** the test succeeds and names the realms the client can
+  see.
+- **Roles missing:** the test warns and lists, per realm, the missing roles and
+  what each one stops. The client still connects, so the tenant can be saved,
+  but those parts of monitoring stay empty until the roles are granted.
+- **No admin role at all:** the test warns that the client cannot list any
+  realm. Before, it passed such a client, because it only checked that a token
+  was issued. Keycloak 25 and earlier answer the same when the client has the
+  roles but uses a lightweight access token, which leaves them out.
+- **Token rejected:** when the Admin API answers 401 although the token was
+  issued, the test warns that nothing will be monitored and names the
+  [`kc-admin-api` scope](#admin-api-client-scope-rhbk-2669-and-later), which
+  RHBK 26.6.9 and later require.
+- **Not checked:** a call that fails for another reason than a refusal, such as
+  a timeout, leaves its role marked as not checked rather than missing. The
+  role check stops after 15 seconds.
+
+A realm where the client holds no role at all is not in Keycloak's realm list,
+so the test cannot name it: check that every realm to monitor is among the
+realms it lists. `query-users` in place of `view-users` is reported as missing
+`view-users`, and `query-clients` in place of `view-clients` as missing
+`view-clients`, because Keycloak then lists no users or no clients. In a realm
+without users, a missing `view-users` that `query-users` stands in for cannot be
+seen. The test signs in afresh each time, so it shows a role change at once,
+while running monitors see it only with their next token, as described next.
 
 ##### When role changes take effect
 
@@ -670,13 +718,15 @@ keycloak:
 ### 5. Use Minimal Permissions
 
 The monitor only reads, so the least-privilege grant for a service account is
-four roles per monitored realm, from that realm's `<realm>-realm` client in the
+five roles per monitored realm, from that realm's `<realm>-realm` client in the
 admin realm:
 
 - `view-realm` - Realm list and details, session counts, AMFA detection
 - `view-users` - User counts, users and user details
 - `view-clients` - Client counts and clients
 - `view-events` - Events and login statistics
+- `view-identity-providers` - The identity provider metadata and secret expiry
+  checks
 
 Not needed: `query-users`, `query-groups` and `query-clients`, which are already
 part of `view-users` and `view-clients` (granted instead of them, they give zero

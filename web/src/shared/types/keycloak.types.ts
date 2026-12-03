@@ -231,7 +231,8 @@ export interface KeycloakRealmInfo {
   enabled: boolean;
   is_healthy: boolean;
   health_message?: string;
-  last_checked: string;
+  /** When the realm's settings were last read; absent for a realm never read. */
+  last_checked?: string;
   /** When the monitoring client stopped being able to read the realm; absent while it can. */
   unreadable_since?: string;
   ssl_required?: string;
@@ -254,6 +255,10 @@ export interface KeycloakVersionInfo {
   // False when the server version, such as a Red Hat build of Keycloak's, is
   // not compared with upstream releases.
   version_comparable?: boolean;
+  // Where current_version came from: "keycloak", or "tenant_settings" when
+  // Keycloak reported none and an operator entered one, set at version_set_at.
+  version_source?: "keycloak" | "tenant_settings";
+  version_set_at?: string;
 }
 
 // ============================================================================

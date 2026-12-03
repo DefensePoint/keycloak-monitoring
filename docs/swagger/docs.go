@@ -1027,7 +1027,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Tests connection to a Keycloak server with the provided credentials",
+                "description": "Tests connection to a Keycloak server with the provided credentials, then checks the monitoring roles the client holds (view-realm, view-users, view-clients, view-events, view-identity-providers) in each realm Keycloak lists for it. status is \"success\" when every listed realm has all of them, \"warning\" when the client authenticated but lacks roles, cannot list realms, has its token rejected by the Admin API (401, as Red Hat build of Keycloak 26.6.9 and later do without the kc-admin-api client scope), or some roles could not be checked, and \"error\" when authentication failed. access lists the realms and the roles missing or not checked in each.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1055,6 +1055,9 @@ const docTemplate = `{
                         "schema": {
                             "type": "object",
                             "properties": {
+                                "access": {
+                                    "$ref": "#/definitions/keycloakadmin.AccessReport"
+                                },
                                 "message": {
                                     "type": "string"
                                 },
@@ -5357,6 +5360,13 @@ const docTemplate = `{
                 "is_default": {
                     "type": "boolean"
                 },
+                "keycloak_version": {
+                    "description": "KeycloakVersion is the Keycloak version an operator entered for this\ntenant. The update check uses it only while Keycloak does not report its\nown version, as Keycloak 26.7 and later, and Red Hat build of Keycloak\n26.6.9, do for a client without master realm administration roles.\nKeycloakVersionSetAt is when it was last changed, so a page can show how\nold it is.",
+                    "type": "string"
+                },
+                "keycloak_version_set_at": {
+                    "type": "string"
+                },
                 "last_error": {
                     "type": "string"
                 },
@@ -5836,6 +5846,47 @@ const docTemplate = `{
                 }
             }
         },
+        "keycloakadmin.AccessReport": {
+            "type": "object",
+            "properties": {
+                "can_list_realms": {
+                    "description": "CanListRealms is false when Keycloak refused the realm list, which it\ndoes for a client without any admin role.",
+                    "type": "boolean"
+                },
+                "realms": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/keycloakadmin.RealmAccess"
+                    }
+                },
+                "token_rejected": {
+                    "description": "TokenRejected is true when Keycloak answered the realm list with 401\nalthough it issued the token, as Red Hat build of Keycloak 26.6.9 and\nlater do for a client without the kc-admin-api client scope. Every\nAdmin API call then fails, whatever roles the client holds.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "keycloakadmin.RealmAccess": {
+            "type": "object",
+            "properties": {
+                "missing_roles": {
+                    "description": "MissingRoles are roles Keycloak refused, or answered without, as it\ndoes for a client that lacks them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "realm": {
+                    "type": "string"
+                },
+                "unchecked_roles": {
+                    "description": "UncheckedRoles are roles whose call failed for another reason, such as\na timeout, so nothing is known about them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "requests.AssignRole": {
             "description": "Request body for role assignment",
             "type": "object",
@@ -6011,6 +6062,12 @@ const docTemplate = `{
                 "is_default": {
                     "type": "boolean",
                     "example": false
+                },
+                "keycloak_version": {
+                    "description": "KeycloakVersion is used by the update check only while Keycloak does not\nreport its own version.",
+                    "type": "string",
+                    "maxLength": 64,
+                    "example": "26.7.5"
                 },
                 "name": {
                     "type": "string",
@@ -6276,6 +6333,12 @@ const docTemplate = `{
                 "is_default": {
                     "type": "boolean",
                     "example": false
+                },
+                "keycloak_version": {
+                    "description": "KeycloakVersion replaces the entered version; an empty string removes it.",
+                    "type": "string",
+                    "maxLength": 64,
+                    "example": "26.7.5"
                 },
                 "name": {
                     "type": "string",

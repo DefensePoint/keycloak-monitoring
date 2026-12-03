@@ -89,7 +89,31 @@ vi.mock("@/shared/components", () => ({
     </div>
   ),
   RealmSelector: () => <div data-testid="realm-selector">Realm Selector</div>,
-  TimeSelector: () => <div data-testid="time-selector">Time Selector</div>,
+  TimeSelector: ({
+    onTimeRangeChange,
+  }: {
+    onTimeRangeChange: (range: unknown) => void;
+  }) => (
+    <div data-testid="time-selector">
+      Time Selector
+      <button
+        onClick={() => onTimeRangeChange({ kind: "relative", minutes: 60 })}
+      >
+        pick last hour
+      </button>
+      <button
+        onClick={() =>
+          onTimeRangeChange({
+            kind: "absolute",
+            start: "2026-11-01T10:00:00.000Z",
+            end: "2026-11-01T12:00:00.000Z",
+          })
+        }
+      >
+        pick custom range
+      </button>
+    </div>
+  ),
   PageSizeSelector: ({
     value,
     onChange,
@@ -450,6 +474,65 @@ describe("EventsPage", () => {
       expect(screen.getByTestId("amfa-kpi-row")).toBeInTheDocument();
     });
     expect(screen.queryByTestId("alert-banner")).not.toBeInTheDocument();
+  });
+
+  describe("time range", () => {
+    // The URL update EventsPage last asked for, applied to `before`.
+    const addressAfter = (before: string) => {
+      const update = mockSetSearchParams.mock.calls.at(-1)?.[0] as (
+        prev: URLSearchParams,
+      ) => URLSearchParams;
+      return update(new URLSearchParams(before));
+    };
+
+    it("passes a relative range to the events and their counts, unresolved", async () => {
+      const user = userEvent.setup();
+      render(<EventsPage />);
+
+      await user.click(screen.getByText("pick last hour"));
+
+      // The hooks resolve it on each request, so a refresh ends at that moment.
+      expect(mockUseEvents.mock.calls.at(-1)?.[0]).toMatchObject({
+        range: { kind: "relative", minutes: 60 },
+      });
+      expect(mockUseEventStats.mock.calls.at(-1)?.[0]).toMatchObject({
+        range: { kind: "relative", minutes: 60 },
+      });
+    });
+
+    it("leaves a relative range's times out of the address", async () => {
+      const user = userEvent.setup();
+      render(<EventsPage />);
+
+      await user.click(screen.getByText("pick last hour"));
+
+      // Fixed times in the address would turn the range into a custom one on
+      // reload, ending when the page was first opened.
+      const after = addressAfter(
+        "start=2026-11-01T00:00:00.000Z&end=2026-11-02T00:00:00.000Z&event=e1",
+      );
+      expect(after.get("start")).toBeNull();
+      expect(after.get("end")).toBeNull();
+      expect(after.get("event")).toBe("e1");
+    });
+
+    it("puts a custom range's times in the address", async () => {
+      const user = userEvent.setup();
+      render(<EventsPage />);
+
+      await user.click(screen.getByText("pick custom range"));
+
+      const after = addressAfter("");
+      expect(after.get("start")).toBe("2026-11-01T10:00:00.000Z");
+      expect(after.get("end")).toBe("2026-11-01T12:00:00.000Z");
+      expect(mockUseEvents.mock.calls.at(-1)?.[0]).toMatchObject({
+        range: {
+          kind: "absolute",
+          start: "2026-11-01T10:00:00.000Z",
+          end: "2026-11-01T12:00:00.000Z",
+        },
+      });
+    });
   });
 
   describe("server-side event filters", () => {

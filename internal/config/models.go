@@ -203,6 +203,10 @@ type TenantConfig struct {
 	Owner        string            `mapstructure:"owner"`          // Optional owner/team identifier
 	Config       map[string]any    `mapstructure:"config"`         // Overrides of keycloak.global for this tenant, as written; the loader checks them against KeycloakInstanceConfig
 	Amfa         *AmfaTenantConfig `mapstructure:"amfa,omitempty"` // Optional AMFA integration for this tenant
+	// KeycloakVersion is the tenant's Keycloak version, for the update check
+	// while Keycloak does not report it (Keycloak 26.7 and later, and Red Hat
+	// build of Keycloak 26.6.9, report it only to master realm administrators).
+	KeycloakVersion string `mapstructure:"keycloak_version"`
 }
 
 // AmfaTenantConfig represents AMFA integration configuration for a tenant.
@@ -550,6 +554,7 @@ type EventCheckerChecks struct {
 	CodeToToken  CodeToTokenErrorCheckConfig `mapstructure:"code_to_token"`
 	ClientError  ClientErrorCheckConfig      `mapstructure:"client_error"`
 	CommonErrors CommonErrorCheckConfig      `mapstructure:"common_errors"`
+	AmfaFallback AmfaFallbackCheckConfig     `mapstructure:"amfa_fallback"`
 }
 
 // LoginErrorCheckConfig represents settings for LOGIN_ERROR event check
@@ -587,6 +592,15 @@ type CommonErrorCheckConfig struct {
 	Threshold  int           `mapstructure:"threshold"`   // Number of errors to trigger alert (default: 50)
 	TimeWindow time.Duration `mapstructure:"time_window"` // Time window to count errors (default: 5m)
 	EventTypes []string      `mapstructure:"event_types"` // Which error types to monitor (REGISTER_ERROR, RESET_PASSWORD_ERROR, LOGOUT_ERROR)
+}
+
+// AmfaFallbackCheckConfig represents settings for the check on logins the AMFA
+// plugin handled without the engine's decision (decision_source fallback or
+// engine_unreachable_denied on their Keycloak events).
+type AmfaFallbackCheckConfig struct {
+	Enabled    bool          `mapstructure:"enabled"`
+	Threshold  int           `mapstructure:"threshold"`   // Logins to trigger an alert (default: 1)
+	TimeWindow time.Duration `mapstructure:"time_window"` // Time window to count them (default: 5m)
 }
 
 // AmfaCheckerConfig configures the AMFA risk-alert checker. It mirrors the

@@ -38,9 +38,9 @@ vi.mock("@/shared/hooks", () => ({
     handleRealmChange: vi.fn(),
   }),
   useKeycloakDashboard: () => mockUseKeycloakDashboard(),
-  useEvents: () => mockUseEvents(),
-  useEventStats: () => mockUseEventStats(),
-  useKeycloakEventStats: () => mockUseKeycloakEventStats(),
+  useEvents: (args: unknown) => mockUseEvents(args),
+  useEventStats: (args: unknown) => mockUseEventStats(args),
+  useKeycloakEventStats: (args: unknown) => mockUseKeycloakEventStats(args),
   useAlertStats: () => mockUseAlertStats(),
 }));
 
@@ -73,11 +73,11 @@ vi.mock("@/shared/components", () => ({
   TimeSelector: ({
     onTimeRangeChange,
   }: {
-    onTimeRangeChange: (start: Date | undefined, end: Date | undefined) => void;
+    onTimeRangeChange: (range: unknown) => void;
   }) => (
     <div
       data-testid="time-selector"
-      onClick={() => onTimeRangeChange(undefined, undefined)}
+      onClick={() => onTimeRangeChange({ kind: "relative", minutes: 60 })}
     >
       Time Selector
     </div>
@@ -286,6 +286,32 @@ describe("DashboardPage", () => {
       expect(screen.getByText("10ms response")).toBeInTheDocument();
     },
   );
+
+  it("shows the Keycloak version entered in the tenant settings when Keycloak hides its own", () => {
+    mockUseKeycloakDashboard.mockReturnValue({
+      data: {
+        ...mockDashboard,
+        health: { ...mockDashboard.health, server_version: "" },
+        version_info: {
+          current_version: "26.7.5",
+          latest_keycloak_version: "26.8.2",
+          keycloak_release_url: "",
+          is_keycloak_outdated: true,
+          has_security_updates: false,
+          version_source: "tenant_settings",
+        },
+      },
+      isLoading: false,
+      isError: false,
+    });
+
+    render(<DashboardPage />);
+
+    expect(
+      screen.getByText("26.7.5 (entered in tenant settings)"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Version not available")).not.toBeInTheDocument();
+  });
 
   it.each(["DOWN", "DEGRADED", "UNKNOWN"])(
     "does not blame missing metrics on roles when status is %s",
@@ -529,6 +555,23 @@ describe("DashboardPage", () => {
     expect(screen.getByTestId("time-selector")).toBeInTheDocument();
   });
 
+  it("passes the chosen range to every time-bound query, unresolved", async () => {
+    const user = userEvent.setup();
+    render(<DashboardPage />);
+
+    await user.click(screen.getByTestId("time-selector"));
+
+    // The hooks resolve a relative range on each request, so the page's
+    // auto-refresh keeps up with new events instead of stopping at the moment
+    // the range was chosen.
+    const range = { kind: "relative", minutes: 60 };
+    expect(mockUseEvents.mock.calls.at(-1)?.[0]).toMatchObject({ range });
+    expect(mockUseEventStats.mock.calls.at(-1)?.[0]).toMatchObject({ range });
+    expect(mockUseKeycloakEventStats.mock.calls.at(-1)?.[0]).toMatchObject({
+      range,
+    });
+  });
+
   it("shows a connection-error indicator on the Realms card when the tenant is unhealthy", () => {
     vi.mocked(useTenant).mockReturnValue({
       selectedTenant: {
@@ -580,6 +623,33 @@ describe("DashboardPage", () => {
     render(<DashboardPage />);
 
     expect(screen.getByText(/1 healthy • View realms/)).toBeInTheDocument();
+  });
+
+  // A realm never read has only its name stored; its settings are unknown, so
+  // the stored defaults (events off) must not raise the settings warning.
+  it("shows no settings warning for a realm it has never read", () => {
+    mockUseKeycloakDashboard.mockReturnValue({
+      data: {
+        ...mockDashboard,
+        realms: [
+          {
+            realm_name: "rx",
+            enabled: true,
+            is_healthy: false,
+            events_enabled: false,
+            unreadable_since: "2026-10-14T10:05:00Z",
+          },
+        ],
+      },
+      dataUpdatedAt: Date.now(),
+      isLoading: false,
+      isError: false,
+    });
+
+    render(<DashboardPage />);
+
+    expect(screen.getByText("rx")).toBeInTheDocument();
+    expect(screen.queryByText("Warning")).not.toBeInTheDocument();
   });
 
   // A failed stats request used to render as "0" total events, which reads as

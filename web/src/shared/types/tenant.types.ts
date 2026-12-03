@@ -32,6 +32,10 @@ export interface Tenant {
   owner?: string;
   infinispan_enabled?: boolean;
   amfa?: TenantAmfa;
+  // The Keycloak version an operator entered, used by the update check only
+  // while Keycloak does not report its own, and when it was set.
+  keycloak_version?: string;
+  keycloak_version_set_at?: string;
   created_at: string;
   updated_at: string;
 }
@@ -52,6 +56,7 @@ export interface TenantCreate {
   tags?: string[];
   owner?: string;
   amfa?: TenantAmfa;
+  keycloak_version?: string;
 }
 
 // TenantUpdate represents the payload for updating a tenant
@@ -70,6 +75,8 @@ export interface TenantUpdate {
   tags?: string[];
   owner?: string;
   amfa?: TenantAmfa;
+  // An empty string removes an entered version.
+  keycloak_version?: string;
 }
 
 // TenantsResponse represents the API response for listing tenants
@@ -86,4 +93,39 @@ export interface TenantHealth {
   last_health_check: string;
   last_error?: string;
   last_error_at?: string;
+}
+
+// TenantConnectionTest is the body of a connection test: the connection
+// fields of a tenant, before or without saving it.
+export interface TenantConnectionTest {
+  server_url: string;
+  admin_realm: string;
+  client_id: string;
+  client_secret: string;
+}
+
+// RealmAccess is what the tested client can read in one realm: the
+// monitoring roles Keycloak refused it, and those it could not check.
+export interface RealmAccess {
+  realm: string;
+  missing_roles: string[];
+  unchecked_roles?: string[];
+}
+
+// TenantAccessReport lists the realms Keycloak shows the tested client. A
+// realm where the client holds no role is not listed.
+export interface TenantAccessReport {
+  can_list_realms: boolean;
+  // Keycloak issued the token but its Admin API answered 401, as Red Hat
+  // build of Keycloak 26.6.9 and later do without the kc-admin-api scope.
+  token_rejected?: boolean;
+  realms: RealmAccess[];
+}
+
+// TenantConnectionTestResult is the answer to a connection test. access is
+// set once the client has authenticated and its roles were checked.
+export interface TenantConnectionTestResult {
+  status: "success" | "warning" | "error";
+  message: string;
+  access?: TenantAccessReport;
 }
