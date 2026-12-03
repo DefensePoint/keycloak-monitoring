@@ -630,7 +630,11 @@ keycloak:
     # merged one-per-login on amfa_event_id.
     amfa_mirror:
       enabled: false            # MASTER SWITCH - off by default
-      poll_interval: 30s
+      # How often AMFA is read. A login's AMFA details, including the reasons
+      # for its risk level, reach its event on the next poll, so this is the
+      # longest they trail the login. Each poll costs one AMFA request per
+      # realm and a merge pass over the events table.
+      poll_interval: 20s
       backfill_days: 1          # first-run lookback window
 
     # =========================================================================
