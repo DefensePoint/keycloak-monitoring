@@ -5266,6 +5266,14 @@ const docTemplate = `{
                 "raw_data": {
                     "type": "string"
                 },
+                "risk_explanation": {
+                    "description": "RiskExplanation is AMFA's account of why RiskLevel came out as it did.\nNil when AMFA reported none: see amfa.EventRow.RiskExplanation.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/domain.RiskExplanation"
+                        }
+                    ]
+                },
                 "risk_level": {
                     "description": "AMFA-specific fields, set only for events that have an AMFA counterpart\n(mirrored or merged from a tenant's Adaptive MFA database); nil otherwise.",
                     "type": "integer"
@@ -5616,6 +5624,20 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "domain.RiskExplanation": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "type": "string"
+                },
+                "reasons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

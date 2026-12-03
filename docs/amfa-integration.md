@@ -111,6 +111,20 @@ The listed client can then read the monitoring data of every realm in that AMFA 
 
 Stats are realm-scoped over the API: "All Realms" is not aggregated, and the pages ask for a specific realm instead.
 
+## Why a login got its risk level
+
+For a login AMFA scored, the event's details dialog on the Events page shows **Why this risk level**: the AMFA engine's own ordered steps for that decision (which signals differed from the user's norm, what raised or lowered the level, an allowlist or denylist match) and the scoring mode it ran in. The same explanation is returned as `risk_explanation` (`mode` and `reasons`) by the tenant events API (`/api/tenants/{tenantID}/events` and `/api/tenants/{tenantID}/events/{eventID}`), and by the MCP `get_event` tool.
+
+KMT shows what the engine recorded and does not work the reasons out itself, so three things have to hold for a login to have them:
+
+- The AMFA engine stores its reasons. That starts with the release after 1.3.0; an earlier engine sends none.
+- The tenant reads AMFA over its monitoring API (`amfa.api.base_url`). The database transport is kept for engines older than the API, which do not store reasons, and never returns them.
+- The login was scored after the engine was upgraded. Earlier logins keep their risk level without reasons, and the dialog says **AMFA did not record its reasons for this login.**
+
+The reasons reach KMT with the login's other AMFA details, on the AMFA mirror's next poll. The mirror polls every 20 seconds unless `keycloak.global.amfa_mirror.poll_interval` says otherwise, so the reasons trail the login's row by up to that long, and often not at all. Until then a new login can show its risk level alone, and the dialog says the reasons are not there yet. When a login is more than 10 minutes old and its AMFA details still have not arrived, the dialog says the reasons are not available: the level on the event came from Keycloak alone, because the AMFA engine could not be reached and the realm's fallback level applied, or because the AMFA mirror is off for the realm. A shorter interval shortens the wait at the cost of one more AMFA request per realm and one more merge pass over the events table on every poll.
+
+The reasons name signals, counts and levels (for example "2 signal(s) differ from this user's norm: browser and device"), not the values compared. KMT keeps at most 32 reasons of 600 characters each per login.
+
 ## Which realms show AMFA sections
 
 The Events page shows its AMFA sections (KPI cards, geolocation map, Risk column) for a realm when any of the realm's top-level authentication flows contains an enabled AMFA authenticator. KMT always matches the Adaptive MFA plugin's provider IDs, `adaptive-auth` and `conditional-adaptive-auth`. An extension that registers the AMFA authenticators under its own IDs needs them listed, or its realms show no AMFA sections and no error:

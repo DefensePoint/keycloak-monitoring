@@ -181,24 +181,27 @@ type eventsPage struct {
 // contract; the mapping to amfa.EventRow is spelled out in toEventRow so a
 // rename on either side fails to compile rather than silently dropping a field.
 type eventRow struct {
-	EventID          string    `json:"event_id"`
-	EventTime        time.Time `json:"event_time"`
-	EventType        string    `json:"event_type"`
-	UserID           *string   `json:"user_id"`
-	Client           string    `json:"client"`
-	IPAddress        string    `json:"ip_address"`
-	Country          *string   `json:"country"`
-	City             *string   `json:"city"`
-	Lat              *float64  `json:"lat"`
-	Long             *float64  `json:"long"`
-	IsVPN            bool      `json:"is_vpn"`
-	RiskLevel        *int      `json:"risk_level"`
-	FinalStatus      *string   `json:"final_status"`
-	OperatingSystem  *string   `json:"operating_system"`
-	Browser          *string   `json:"browser"`
-	Device           *string   `json:"device"`
-	SystemLanguage   *string   `json:"system_language"`
-	ScreenResolution *string   `json:"screen_resolution"`
+	EventID   string    `json:"event_id"`
+	EventTime time.Time `json:"event_time"`
+	EventType string    `json:"event_type"`
+	UserID    *string   `json:"user_id"`
+	Client    string    `json:"client"`
+	IPAddress string    `json:"ip_address"`
+	Country   *string   `json:"country"`
+	City      *string   `json:"city"`
+	Lat       *float64  `json:"lat"`
+	Long      *float64  `json:"long"`
+	IsVPN     bool      `json:"is_vpn"`
+	RiskLevel *int      `json:"risk_level"`
+	// Absent from an engine that predates stored explanations, and null for
+	// an event it has none for; both decode to nil.
+	RiskExplanation  *amfa.RiskExplanation `json:"risk_explanation"`
+	FinalStatus      *string               `json:"final_status"`
+	OperatingSystem  *string               `json:"operating_system"`
+	Browser          *string               `json:"browser"`
+	Device           *string               `json:"device"`
+	SystemLanguage   *string               `json:"system_language"`
+	ScreenResolution *string               `json:"screen_resolution"`
 }
 
 func (r eventRow) toEventRow() amfa.EventRow {
@@ -215,6 +218,7 @@ func (r eventRow) toEventRow() amfa.EventRow {
 		Long:             r.Long,
 		IsVPN:            r.IsVPN,
 		RiskLevel:        r.RiskLevel,
+		RiskExplanation:  r.RiskExplanation.Bounded(),
 		FinalStatus:      r.FinalStatus,
 		OperatingSystem:  r.OperatingSystem,
 		Browser:          r.Browser,

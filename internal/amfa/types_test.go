@@ -159,3 +159,54 @@ func (nopService) GetStats(_ context.Context, _ string, _ StatsOptions) (Stats, 
 func (nopService) GetGeoBuckets(_ context.Context, _ string, _ GeoOptions) ([]GeoBucket, error) {
 	return nil, nil
 }
+
+func TestRiskExplanationBounded(t *testing.T) {
+	t.Run("nil stays nil", func(t *testing.T) {
+		var e *RiskExplanation
+		if got := e.Bounded(); got != nil {
+			t.Errorf("Bounded() = %+v, want nil", got)
+		}
+	})
+
+	t.Run("no usable reasons is nil", func(t *testing.T) {
+		e := &RiskExplanation{Mode: "weight", Reasons: []string{"", "   "}}
+		if got := e.Bounded(); got != nil {
+			t.Errorf("Bounded() = %+v, want nil: there is nothing to show", got)
+		}
+	})
+
+	t.Run("keeps order and trims", func(t *testing.T) {
+		e := &RiskExplanation{Mode: " bayesian ", Reasons: []string{" first ", "", "second"}}
+		got := e.Bounded()
+		if got == nil || got.Mode != "bayesian" || len(got.Reasons) != 2 ||
+			got.Reasons[0] != "first" || got.Reasons[1] != "second" {
+			t.Errorf("Bounded() = %+v, want mode bayesian and [first second]", got)
+		}
+	})
+
+	t.Run("caps count and length", func(t *testing.T) {
+		long := make([]rune, MaxRiskReasonLength+50)
+		for i := range long {
+			long[i] = 'é' // multi-byte: the cut must count runes, not bytes
+		}
+		reasons := make([]string, MaxRiskReasons+5)
+		for i := range reasons {
+			reasons[i] = string(long)
+		}
+		got := (&RiskExplanation{Mode: "weight", Reasons: reasons}).Bounded()
+		if len(got.Reasons) != MaxRiskReasons {
+			t.Fatalf("got %d reasons, want %d", len(got.Reasons), MaxRiskReasons)
+		}
+		if n := len([]rune(got.Reasons[0])); n != MaxRiskReasonLength {
+			t.Errorf("reason is %d runes, want %d", n, MaxRiskReasonLength)
+		}
+	})
+
+	t.Run("does not modify the original", func(t *testing.T) {
+		e := &RiskExplanation{Mode: "weight", Reasons: []string{" padded "}}
+		_ = e.Bounded()
+		if e.Reasons[0] != " padded " {
+			t.Errorf("original reason changed to %q", e.Reasons[0])
+		}
+	})
+}

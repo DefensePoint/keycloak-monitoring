@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@/test-utils";
 import userEvent from "@testing-library/user-event";
-import { EventsPage, getSeverityColor } from "./EventsPage";
+import {
+  EventsPage,
+  getSeverityColor,
+  missingRiskReasonsMessage,
+  scoringModeLabel,
+} from "./EventsPage";
 import { useTenant } from "@/shared/context";
 
 const mockSetSearchParams = vi.fn();
@@ -987,6 +992,149 @@ describe("EventsPage", () => {
       });
       expect(screen.getByText("No VPN")).toBeInTheDocument();
     });
+
+    const scoredEvent = {
+      event_id: "event-scored",
+      timestamp: "2024-01-05T00:00:00Z",
+      type: "LOGIN",
+      severity: "info",
+      description: "User logged in",
+      source: "keycloak:master",
+      user_id: "user-321",
+      username: "scoreduser",
+      client_id: "admin-cli",
+      amfa_event_id: "amfa-2",
+      risk_level: 3,
+    };
+
+    it("lists AMFA's reasons for the risk level, in order, with the scoring mode", async () => {
+      mockSearchParams = new URLSearchParams("event=event-scored");
+      mockUseEvents.mockReturnValue({
+        data: {
+          events: [
+            {
+              ...scoredEvent,
+              risk_explanation: {
+                mode: "weight",
+                reasons: [
+                  "2 signal(s) differ from this user's norm: browser and device.",
+                  "Raising to Risk 3.",
+                ],
+              },
+            },
+          ],
+          total: 1,
+        },
+        isLoading: false,
+        isError: false,
+      });
+
+      render(<EventsPage />);
+
+      const list = await screen.findByRole("list", {
+        name: "Reasons for the risk level",
+      });
+      const reasons = within(list).getAllByRole("listitem");
+      expect(reasons.map((item) => item.textContent)).toEqual([
+        "2 signal(s) differ from this user's norm: browser and device.",
+        "Raising to Risk 3.",
+      ]);
+      expect(screen.getByText("Scoring: weighted signals")).toBeInTheDocument();
+      expect(
+        screen.queryByText("AMFA did not record its reasons for this login."),
+      ).not.toBeInTheDocument();
+    });
+
+    // A login scored before the AMFA engine stored its reasons has a level and
+    // no explanation. Saying so beats a section that silently has no "why".
+    it("says the reasons were not recorded when a scored login has none", async () => {
+      mockSearchParams = new URLSearchParams("event=event-scored");
+      mockUseEvents.mockReturnValue({
+        data: {
+          events: [{ ...scoredEvent, final_status: "LOGIN" }],
+          total: 1,
+        },
+        isLoading: false,
+        isError: false,
+      });
+
+      render(<EventsPage />);
+
+      expect(
+        await screen.findByText(
+          "AMFA did not record its reasons for this login.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("list", { name: "Reasons for the risk level" }),
+      ).not.toBeInTheDocument();
+    });
+
+    // Keycloak stamps the level on the login event at once; the reasons come
+    // with the AMFA data the mirror merges a poll later. In between, "did not
+    // record" would be a wrong answer about a login that is about to have them.
+    it("says the reasons may still arrive while the login's AMFA data is not merged yet", async () => {
+      mockSearchParams = new URLSearchParams("event=event-scored");
+      mockUseEvents.mockReturnValue({
+        data: {
+          events: [{ ...scoredEvent, timestamp: new Date().toISOString() }],
+          total: 1,
+        },
+        isLoading: false,
+        isError: false,
+      });
+
+      render(<EventsPage />);
+
+      expect(
+        await screen.findByText(/No reasons from AMFA for this login yet\./),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText("AMFA did not record its reasons for this login."),
+      ).not.toBeInTheDocument();
+    });
+
+    // A login the engine never scored (it was unreachable, so the realm's
+    // fallback level applied) carries a level from Keycloak and no AMFA data,
+    // ever. "Not yet" would be a promise that is never kept.
+    it("says the reasons are not available for an old login whose AMFA data never arrived", async () => {
+      mockSearchParams = new URLSearchParams("event=event-scored");
+      mockUseEvents.mockReturnValue({
+        data: { events: [scoredEvent], total: 1 },
+        isLoading: false,
+        isError: false,
+      });
+
+      render(<EventsPage />);
+
+      expect(
+        await screen.findByText(
+          /AMFA's reasons are not available for this login\./,
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/No reasons from AMFA for this login yet\./),
+      ).not.toBeInTheDocument();
+    });
+
+    it("says nothing about reasons for an AMFA event that was never scored", async () => {
+      mockSearchParams = new URLSearchParams("event=event-scored");
+      mockUseEvents.mockReturnValue({
+        data: {
+          events: [{ ...scoredEvent, risk_level: undefined }],
+          total: 1,
+        },
+        isLoading: false,
+        isError: false,
+      });
+
+      render(<EventsPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText("AMFA Details")).toBeInTheDocument();
+      });
+      expect(screen.queryByText("Why this risk level")).not.toBeInTheDocument();
+    });
   });
   describe("event location map in the details dialog", () => {
     const locatedEvent = {
@@ -1134,6 +1282,58 @@ describe("EventsPage", () => {
       // there rather than a substitute for the name.
       expect(screen.getAllByText("user-123")).toHaveLength(1);
     });
+  });
+});
+
+describe("missingRiskReasonsMessage", () => {
+  const now = Date.parse("2026-12-03T12:00:00Z");
+  const at = (minutesAgo: number) =>
+    new Date(now - minutesAgo * 60 * 1000).toISOString();
+
+  it("says not recorded once the AMFA data has been merged, whatever the age", () => {
+    for (const minutesAgo of [0, 5, 600]) {
+      expect(
+        missingRiskReasonsMessage(
+          { final_status: "LOGIN", timestamp: at(minutesAgo) },
+          now,
+        ),
+      ).toBe("AMFA did not record its reasons for this login.");
+    }
+  });
+
+  it("says not yet for a recent login whose AMFA data has not been merged", () => {
+    expect(missingRiskReasonsMessage({ timestamp: at(1) }, now)).toMatch(
+      /^No reasons from AMFA for this login yet\./,
+    );
+    expect(missingRiskReasonsMessage({ timestamp: at(9) }, now)).toMatch(
+      /^No reasons from AMFA for this login yet\./,
+    );
+  });
+
+  it("says not available once the AMFA data can no longer be on its way", () => {
+    expect(missingRiskReasonsMessage({ timestamp: at(11) }, now)).toMatch(
+      /^AMFA's reasons are not available for this login\./,
+    );
+  });
+
+  it("makes no promise when the timestamp cannot be read", () => {
+    expect(missingRiskReasonsMessage({ timestamp: "not a date" }, now)).toMatch(
+      /^AMFA's reasons are not available for this login\./,
+    );
+  });
+});
+
+describe("scoringModeLabel", () => {
+  it("names the modes the AMFA engine reports", () => {
+    expect(scoringModeLabel("weight")).toBe("weighted signals");
+    expect(scoringModeLabel("bayesian")).toBe("Bayesian model");
+    expect(scoringModeLabel("history-gate")).toBe(
+      "not enough login history to profile the account",
+    );
+  });
+
+  it("shows a mode it does not know as received", () => {
+    expect(scoringModeLabel("some-new-mode")).toBe("some-new-mode");
   });
 });
 
