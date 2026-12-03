@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-03
+
 ### Added
 
 - **Test connection** checks the monitoring client's roles, and the tenant form has a **Test connection** button. Before, the test only checked that a token was issued, so a client without `view-realm` or `view-events` passed and the tenant then showed nothing. It now checks `view-realm`, `view-users`, `view-clients`, `view-events` and `view-identity-providers` in each realm Keycloak lists for the client, by making the calls the monitors make (and, where those calls cannot tell, such as `query-users` on Keycloak 25 and earlier, from the roles in the client's token), and answers `warning` with the missing roles per realm, or that the client cannot list any realm, or that the Admin API rejected its token, as Red Hat build of Keycloak 26.6.9 and later do for a client without the `kc-admin-api` client scope. The reply of `POST /api/tenants/test-connection` gains an `access` field with the realms and their missing roles, and its `status` can now be `warning` besides `success` and `error`. The setup docs add `view-identity-providers` to the scoped roles, since the identity provider checks need it.
@@ -15,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `make docker-demo-up` starts the bundled demo from a clean checkout with no preparation. On its first run it creates `.env` from `.env.example` and fills the dashboard password and the five `BUNDLED_*` secrets with random values, then prints the dashboard login. Only values that are empty or missing are filled: a value already set is never changed, so the passwords stored in a retained demo keep matching. If it generates the database or Keycloak admin password while volumes from an earlier demo exist, it says to remove them with `make docker-demo-clean`.
 - A tenant can carry the Keycloak version an operator enters, as `keycloak_version` in `config.yaml` or the "Keycloak version" field of the tenant form. Keycloak 26.7 and later, and Red Hat build of Keycloak 26.6.9, report their version only to a client that can administer the master realm, so with the recommended read-only roles the check for a newer Keycloak release was skipped. It now uses the entered version while Keycloak reports none. The dashboard and the Health page show that version, marked as entered in the tenant settings, and the Health page shows the day it was set; a version Keycloak reports always takes its place. The value must read as a Keycloak version, such as `26.7.5`, or the tenant is not saved; for a `config.yaml` tenant the server logs the refusal at startup and the tenant keeps its earlier settings.
 - An event check, `amfa_fallback` under `keycloak.global.event_checker.checks`, alerts when logins did not get the AMFA engine's decision. When the Adaptive MFA plugin cannot reach the engine, or it errors or times out, a login continues at the realm's fallback risk level, or is refused in mandatory failure mode, and nothing said so: with the fallback level at 1, an engine outage let every login through without a step-up. The check counts the logins whose Keycloak events carry the plugin's `decision_source` detail `fallback` or `engine_unreachable_denied`, once per login, and raises one alert per realm (severity error, default threshold 1 within 5m) that resolves once logins get the engine's decision again. It reads Keycloak's events, not AMFA, so it works while the engine is down. Like the other event checks it runs only with `event_checker.enabled: true`; it is off unless `amfa_fallback.enabled` is set.
+
+### Changed
+
+- The bundled demo's AMFA tenant runs the Adaptive MFA plugin 1.1.1, its admin UI 1.2.0 and the AMFA engine 1.3.0, instead of 1.1.0, 1.1.0 and 1.2.0. The engine image is now published for linux/arm64 too, so on Apple silicon Docker runs it natively instead of emulating amd64.
 
 ### Fixed
 
@@ -129,6 +135,7 @@ Everyone signs in once more after upgrading: sessions from 2.0.0 carry no accoun
 - Docker Compose deployment with multi-stage builds
 - SECURITY.md, CODE_OF_CONDUCT.md, and CONTRIBUTING.md
 
+[2.2.0]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.2.0
 [2.1.0]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.1.0
 [2.0.2]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.0.2
 [2.0.1]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.0.1
