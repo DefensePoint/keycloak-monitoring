@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-03
+
 ### Added
 
 - **Test connection** checks the monitoring client's roles, and the tenant form has a **Test connection** button. Before, the test only checked that a token was issued, so a client without `view-realm` or `view-events` passed and the tenant then showed nothing. It now checks `view-realm`, `view-users`, `view-clients`, `view-events` and `view-identity-providers` in each realm Keycloak lists for the client, by making the calls the monitors make (and, where those calls cannot tell, such as `query-users` on Keycloak 25 and earlier, from the roles in the client's token), and answers `warning` with the missing roles per realm, or that the client cannot list any realm, or that the Admin API rejected its token, as Red Hat build of Keycloak 26.6.9 and later do for a client without the `kc-admin-api` client scope. The reply of `POST /api/tenants/test-connection` gains an `access` field with the realms and their missing roles, and its `status` can now be `warning` besides `success` and `error`. The setup docs add `view-identity-providers` to the scoped roles, since the identity provider checks need it.
@@ -129,6 +131,7 @@ Everyone signs in once more after upgrading: sessions from 2.0.0 carry no accoun
 - Docker Compose deployment with multi-stage builds
 - SECURITY.md, CODE_OF_CONDUCT.md, and CONTRIBUTING.md
 
+[2.2.0]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.2.0
 [2.1.0]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.1.0
 [2.0.2]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.0.2
 [2.0.1]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.0.1
