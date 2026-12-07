@@ -523,6 +523,29 @@ keycloak:
           memory_critical_percent: 90  # Critical alert at 90% memory usage
 
     # =========================================================================
+    # EVENT MONITOR
+    # =========================================================================
+    # Per-event alerts: one alert per event type, realm and client, with no
+    # threshold, raised as events are collected. Remove this block to alert on
+    # every event whose type contains ERROR, UPDATE or DELETE, as versions
+    # before this block existed did. That is one alert, and one notification,
+    # for each such event type and client on a busy realm, including ordinary
+    # user actions such as UPDATE_PASSWORD; use the event checker below for
+    # errors that matter in numbers.
+    #
+    # A realm's first event collection never raises these alerts: the events
+    # from before it are stored without alerting.
+    #
+    # Narrowing the list or turning the monitor off does not close alerts that
+    # are already open; resolve those on the Alerts page.
+    event_monitor:
+      enabled: true             # false: no per-event alerts at all
+      # Only these event types alert one by one. Exact names, or patterns
+      # with * for any run of characters, such as "*_DELETE". Leave the list
+      # empty for the ERROR, UPDATE and DELETE match.
+      event_types: ["DELETE_ACCOUNT", "REMOVE_TOTP", "REMOVE_CREDENTIAL"]
+
+    # =========================================================================
     # EVENT CHECKER
     # =========================================================================
     # The event checker monitors Keycloak events for error patterns and creates
@@ -782,7 +805,7 @@ keycloak:
       # These settings override keycloak.global for this tenant only, using the
       # same keys. Settings left out keep the global value; a list replaces the
       # global list. realms, polling, events, connection and infinispan_port
-      # apply per tenant. config_checker, event_checker, amfa_checker,
+      # apply per tenant. config_checker, event_checker, event_monitor, amfa_checker,
       # amfa_mirror, amfa_authenticator_ids, version_checker,
       # infinispan_enabled and connection.allow_private_ranges are only read
       # from keycloak.global;

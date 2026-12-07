@@ -248,7 +248,7 @@ keycloak:
       # Another instance
 ```
 
-A tenant's `config:` block takes the same keys as `keycloak.global`. Settings it leaves out keep the global value, and a list in it replaces the global list. These apply per tenant: `default_realm`, `realms`, `polling`, `events`, `connection` and `infinispan_port`. These are only read from `keycloak.global`: `config_checker`, `event_checker`, `amfa_checker`, `amfa_mirror`, `amfa_authenticator_ids`, `version_checker`, `infinispan_enabled` and `connection.allow_private_ranges`. Setting one of them for a tenant logs a warning at startup and has no effect. A value of the wrong type, such as `events_interval: soon`, stops startup; an unknown key is logged as a warning when the tenant's monitor starts.
+A tenant's `config:` block takes the same keys as `keycloak.global`. Settings it leaves out keep the global value, and a list in it replaces the global list. These apply per tenant: `default_realm`, `realms`, `polling`, `events`, `connection` and `infinispan_port`. These are only read from `keycloak.global`: `config_checker`, `event_checker`, `event_monitor`, `amfa_checker`, `amfa_mirror`, `amfa_authenticator_ids`, `version_checker`, `infinispan_enabled` and `connection.allow_private_ranges`. Setting one of them for a tenant logs a warning at startup and has no effect. A value of the wrong type, such as `events_interval: soon`, stops startup; an unknown key is logged as a warning when the tenant's monitor starts.
 
 **Complete Multi-Tenant Example:**
 
@@ -674,6 +674,33 @@ You can also add and manage tenants through the web interface:
 - Note: If another tenant is already set as default, you'll receive an error. Uncheck the default option on the current default tenant first.
 
 Tenants created via the UI are stored in the database and override any tenants defined in `config.yaml` with the same ID.
+
+#### Event Monitor
+
+The event monitor raises an alert from a single Keycloak event as it is collected: one alert per event type, realm and client, with no threshold. `keycloak.global.event_monitor` says whether it runs and on which event types.
+
+```yaml
+keycloak:
+  global:
+    event_monitor:
+      enabled: true
+      event_types: ["DELETE_ACCOUNT", "REMOVE_TOTP", "REMOVE_CREDENTIAL"]
+```
+
+| Setting | Default | Effect |
+|---|---|---|
+| `enabled` | `true` | `false` stops every per-event alert. Events are still collected and stored. |
+| `event_types` | empty | When not empty, only these event types alert, in place of the built-in match. Exact names or patterns in which `*` stands for any run of characters, such as `*_DELETE`. Names are matched without regard to case. `?`, `[`, `]` and `\` are not allowed and stop startup. |
+
+With the block left out, or with `event_types` empty, the monitor alerts on every event whose type contains `ERROR`, `UPDATE` or `DELETE`. On a busy realm that is an alert and a notification for each such event type and client, including ordinary user actions such as `UPDATE_PASSWORD`, and again each time one recurs after its alert was resolved. `config.yaml.example` therefore lists a few rare event types; for errors that matter in numbers, use the event checker's thresholds.
+
+A listed event type that the built-in match would not alert on, such as `LOGIN`, alerts with severity `warning`. Listed error, update and delete types keep their usual severity.
+
+Changing the list or turning the monitor off does not close alerts that are already open. Resolve them on the Alerts page.
+
+**First collection of a realm.** When a realm has no events stored, its first collection reads back over the lookback window. Those earlier events are stored and shown on the Events page, but they do not raise event monitor alerts: only events from that moment on do. This holds with or without the `event_monitor` block, for a new tenant and for a realm added to an existing one. A realm that already has events stored, as after a restart or an outage, alerts on everything it collects.
+
+The block is only read from `keycloak.global`.
 
 #### Initial Realm Selection
 

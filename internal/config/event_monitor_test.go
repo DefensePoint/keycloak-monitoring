@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -141,5 +143,28 @@ keycloak:
 	}
 	if !strings.Contains(err.Error(), "keycloak.global.event_monitor") {
 		t.Errorf("error %q does not name keycloak.global.event_monitor", err)
+	}
+}
+
+// An install that copies the example starts quiet: only a few rare event
+// types alert one by one.
+func TestExampleConfig_EventMonitorIsQuiet(t *testing.T) {
+	example, err := os.ReadFile(filepath.Join("..", "..", "config.yaml.example"))
+	if err != nil {
+		t.Fatalf("read config.yaml.example: %v", err)
+	}
+	t.Setenv("KC_STAGING_CLIENT_SECRET", "x")
+	t.Setenv("PROD_KEYCLOAK_CLIENT_SECRET", "x")
+	cfg, err := LoadConfigQuiet(writeConfig(t, string(example)))
+	if err != nil {
+		t.Fatalf("config.yaml.example: %v", err)
+	}
+	em := cfg.Keycloak.Global.EventMonitor
+	if !em.IsEnabled() {
+		t.Error("the example turns the event monitor off; it should stay on for the listed types")
+	}
+	want := []string{"DELETE_ACCOUNT", "REMOVE_TOTP", "REMOVE_CREDENTIAL"}
+	if !reflect.DeepEqual(em.EventTypes, want) {
+		t.Errorf("event_types = %v, want %v", em.EventTypes, want)
 	}
 }
