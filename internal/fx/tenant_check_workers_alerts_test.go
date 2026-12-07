@@ -188,7 +188,7 @@ func TestCheckWorkers_ResolveTheirOwnChecksAlerts(t *testing.T) {
 	ec.Checks.CodeToToken.Enabled = true
 	ec.Checks.ClientError.Enabled = true
 	ec.Checks.CommonErrors.Enabled = true
-	ew := newEventsCheckWorkers(ec, ecEventReaderStub{}, ecRealmRepoStub{}, ecFakeAlertStore{}, ecFakeNotifier{}, nil, nil)
+	ew := newEventsCheckWorkers(ec, nil, ecEventReaderStub{}, ecRealmRepoStub{}, ecFakeAlertStore{}, ecFakeNotifier{}, nil, nil)
 	for _, typ := range ew.alertTypes {
 		if !strings.HasSuffix(typ, "_events") {
 			t.Errorf("event checker alert type %q is not an event check's", typ)
