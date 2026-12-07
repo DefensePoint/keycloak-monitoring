@@ -159,6 +159,9 @@ func loadConfig(configPath string, out io.Writer) (*AppConfig, error) {
 	if err := config.Keycloak.Global.EventMonitor.Normalize(); err != nil {
 		return nil, fmt.Errorf("keycloak.global.event_monitor: %w", err)
 	}
+	if err := NormalizeThresholdRules(config.Keycloak.Global.ThresholdRules); err != nil {
+		return nil, fmt.Errorf("keycloak.global.threshold_rules: %w", err)
+	}
 	config.MCP.RemovedKeys = removedMCPKeysInFile(v)
 	config.PlaceholderWarnings = placeholderWarnings
 	applyBranding(&config)

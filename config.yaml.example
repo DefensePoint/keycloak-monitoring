@@ -805,7 +805,7 @@ keycloak:
       # These settings override keycloak.global for this tenant only, using the
       # same keys. Settings left out keep the global value; a list replaces the
       # global list. realms, polling, events, connection and infinispan_port
-      # apply per tenant. config_checker, event_checker, event_monitor, amfa_checker,
+      # apply per tenant. config_checker, event_checker, event_monitor, threshold_rules, amfa_checker,
       # amfa_mirror, amfa_authenticator_ids, version_checker,
       # infinispan_enabled and connection.allow_private_ranges are only read
       # from keycloak.global;
