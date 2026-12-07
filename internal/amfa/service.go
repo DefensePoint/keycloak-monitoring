@@ -63,6 +63,8 @@ func (s *service) ListEvents(ctx context.Context, tenantID string, opts ListEven
 			RiskLevel:   row.RiskLevel,
 			FinalStatus: row.FinalStatus,
 
+			RiskExplanation: row.RiskExplanation,
+
 			City:             row.City,
 			OperatingSystem:  row.OperatingSystem,
 			Browser:          row.Browser,

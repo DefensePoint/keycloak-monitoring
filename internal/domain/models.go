@@ -35,18 +35,47 @@ type Event struct {
 
 	// AMFA-specific fields, set only for events that have an AMFA counterpart
 	// (mirrored or merged from a tenant's Adaptive MFA database); nil otherwise.
-	RiskLevel        *int     `json:"risk_level,omitempty"`
-	FinalStatus      *string  `json:"final_status,omitempty"`
-	IsVPN            *bool    `json:"is_vpn,omitempty"`
-	Country          *string  `json:"country,omitempty"`
-	City             *string  `json:"city,omitempty"`
-	Lat              *float64 `json:"lat,omitempty"`
-	Long             *float64 `json:"long,omitempty"`
-	OperatingSystem  *string  `json:"operating_system,omitempty"`
-	Browser          *string  `json:"browser,omitempty"`
-	Device           *string  `json:"device,omitempty"`
-	SystemLanguage   *string  `json:"system_language,omitempty"`
-	ScreenResolution *string  `json:"screen_resolution,omitempty"`
+	RiskLevel *int `json:"risk_level,omitempty"`
+	// RiskExplanation is AMFA's account of why RiskLevel came out as it did.
+	// Nil when AMFA reported none: see amfa.EventRow.RiskExplanation.
+	RiskExplanation  *RiskExplanation `json:"risk_explanation,omitempty"`
+	FinalStatus      *string          `json:"final_status,omitempty"`
+	IsVPN            *bool            `json:"is_vpn,omitempty"`
+	Country          *string          `json:"country,omitempty"`
+	City             *string          `json:"city,omitempty"`
+	Lat              *float64         `json:"lat,omitempty"`
+	Long             *float64         `json:"long,omitempty"`
+	OperatingSystem  *string          `json:"operating_system,omitempty"`
+	Browser          *string          `json:"browser,omitempty"`
+	Device           *string          `json:"device,omitempty"`
+	SystemLanguage   *string          `json:"system_language,omitempty"`
+	ScreenResolution *string          `json:"screen_resolution,omitempty"`
+}
+
+// RiskExplanation is the AMFA engine's account of why a login got its risk
+// level: the scoring mode it ran in and its ordered, plain-English steps.
+//
+// RiskLevel is the level these reasons lead to: AMFA's own decision. It
+// usually equals the event's RiskLevel, but not always. When the engine does
+// not answer the Keycloak plugin within its timeout, the plugin applies the
+// realm's fallback level and Keycloak records that, while the engine still
+// finishes, stores its own decision under the same AMFA event id, and the
+// merge brings its reasons onto the Keycloak event. The reasons then explain
+// a level that was not applied, and Applies says so. Nil for an explanation
+// stored before the level was kept with it.
+type RiskExplanation struct {
+	Mode      string   `json:"mode"`
+	Reasons   []string `json:"reasons"`
+	RiskLevel *int     `json:"risk_level,omitempty"`
+}
+
+// Applies reports whether the explanation accounts for the given event risk
+// level: false only when both levels are known and differ.
+func (e *RiskExplanation) Applies(eventRiskLevel *int) bool {
+	if e == nil || e.RiskLevel == nil || eventRiskLevel == nil {
+		return true
+	}
+	return *e.RiskLevel == *eventRiskLevel
 }
 
 // AuthMethod represents the authentication method used for a user

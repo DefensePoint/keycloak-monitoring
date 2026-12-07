@@ -41,6 +41,7 @@ export type {
   KeycloakClient,
   KeycloakEvent,
   RiskLevel,
+  RiskExplanation,
   EventsResponse,
   AlertSeverity,
   AlertStatus,

@@ -81,15 +81,28 @@ export interface Stats {
 `category`, `severity`, `source`, `source_ip`, `source_system`, `user_id`,
 `username`, `client_id`, `status`, …) plus optional AMFA fields that are only
 present once the backend has merged an AMFA counterpart, or when the login was
-risk-scored: `amfa_event_id`, `risk_level`, `is_vpn`, `country`, `city`, `lat`,
-`long`, `operating_system`, `browser`, `device`, `system_language`,
-`screen_resolution`. See `@/shared/types/keycloak.types.ts` for the full shape.
+risk-scored: `amfa_event_id`, `risk_level`, `risk_explanation`, `is_vpn`,
+`country`, `city`, `lat`, `long`, `operating_system`, `browser`, `device`,
+`system_language`, `screen_resolution`. See `@/shared/types/keycloak.types.ts` for the full shape.
 
 Treat every AMFA field as possibly absent. The detail dialog gates the AMFA
 section on `amfa_event_id || risk_level != null`, and the VPN chip on
 `is_vpn != null`, because the open-source Adaptive MFA plugin up to 1.0.1
 does not stamp `amfa_event_id` onto the login event: an event can carry a
 risk level and nothing else.
+
+`risk_explanation` (`mode` plus ordered `reasons`) is the AMFA engine's own
+account of the risk level, rendered as the "Why this risk level" list. Display
+it as received and never derive reasons in the frontend. A scored login without
+it gets one of three lines from `missingRiskReasonsMessage`: "did not record"
+once its AMFA data is merged (`final_status` set), "not yet" while that data
+may still arrive (under 10 minutes old), and "not available" after that.
+
+`risk_explanation.risk_level` is AMFA's own level. When it differs from the
+event's `risk_level` (`riskReasonsApply` is false), Keycloak applied another
+level, normally the realm's fallback because the engine answered too late. The
+reasons are then not listed under "Why this risk level"; they go in a separate
+"AMFA's decision (not applied)" section with AMFA's level.
 
 ## Event Types (Keycloak)
 Common event types:
