@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	alertspkg "github.com/DefensePoint/keycloak-monitoring/internal/alerts"
 	"github.com/DefensePoint/keycloak-monitoring/internal/config"
 	"github.com/DefensePoint/keycloak-monitoring/internal/domain"
 	"github.com/DefensePoint/keycloak-monitoring/internal/keycloak"
@@ -29,10 +30,25 @@ func (g *groupsByRealm) CountEventGroups(_ context.Context, q keycloak.EventGrou
 	return g.groups[q.Realm], nil
 }
 
-// openAlerts answers ListOpenAlertsByCheck from a fixed list.
+// openAlerts answers ListOpenAlertsByCheck from a fixed list, and
+// GetAlertByID from that list and from stored, the alerts that are not open.
 type openAlerts struct {
 	alerts []*domain.Alert
+	stored []*domain.Alert
 	err    error
+	getErr error
+}
+
+func (o *openAlerts) GetAlertByID(_ context.Context, _, alertID string) (*domain.Alert, error) {
+	if o.getErr != nil {
+		return nil, o.getErr
+	}
+	for _, a := range append(append([]*domain.Alert{}, o.alerts...), o.stored...) {
+		if a.AlertID == alertID {
+			return a, nil
+		}
+	}
+	return nil, alertspkg.ErrNotFound
 }
 
 func (o *openAlerts) ListOpenAlertsByCheck(context.Context, string, string) ([]*domain.Alert, error) {
@@ -90,7 +106,7 @@ func newRuleCheck(rule config.ThresholdRuleConfig, counter *groupsByRealm, open 
 	if open == nil {
 		open = &openAlerts{}
 	}
-	return NewThresholdRuleCheck(rule, counter, open, silencer, discardLogger{}, "tenant-1", staticRealms(realms...))
+	return NewThresholdRuleCheck(rule, counter, open, silencer, discardLogger{}, "tenant-1", staticRealms(realms...), testResolveAfter)
 }
 
 // split separates a run's alerts into group alerts, by client, and summaries,
@@ -443,6 +459,142 @@ func TestRule_AlertsHoldNoNUL(t *testing.T) {
 				t.Errorf("%s of %q holds a NUL: %q", name, a.Title, v)
 			}
 		}
+	}
+}
+
+// alertOf returns the alert the rule builds for one client group in acme.
+func alertOf(t *testing.T, client string, count int64) *domain.Alert {
+	t.Helper()
+	counter := &groupsByRealm{groups: map[string][]keycloak.EventGroup{"acme": {{Client: client, Count: count}}}}
+	ev, err := newRuleCheck(testRule(byClient), counter, nil, nil, "acme").Evaluate(context.Background())
+	if err != nil || len(ev.Alerts) != 1 {
+		t.Fatalf("alertOf(%s): %d alerts, %v", client, len(ev.Alerts), err)
+	}
+	return ev.Alerts[0]
+}
+
+// Silencing a group whose alert is already open must free its slot: the
+// alert stays open, unannounced, for as long as the group stays over the
+// threshold, and would otherwise shut every other group out.
+func TestRule_SilencedOpenGroupFreesItsSlot(t *testing.T) {
+	rule := testRule(func(r *config.ThresholdRuleConfig) { byClient(r); r.MaxOpenAlerts = 1 })
+	counter := &groupsByRealm{groups: map[string][]keycloak.EventGroup{"acme": clientGroups(9, 7)}}
+	open := &openAlerts{alerts: []*domain.Alert{alertOf(t, "app-9", 9)}}
+
+	ev, _ := newRuleCheck(rule, counter, open, silenceClients{"app-9": true}, "acme").Evaluate(context.Background())
+	groups, summaries := split(ev.Alerts)
+	if groups["app-7"] == nil || len(summaries) != 0 {
+		t.Errorf("group alerts for %v, summaries %d: want app-7 to get the slot the silenced app-9 gave up", keysOf(groups), len(summaries))
+	}
+	if groups["app-9"] == nil {
+		t.Error("the silenced group is no longer reported as detected, so its open alert would resolve")
+	}
+}
+
+// With more groups than one count returns, a group missing from the result
+// may still be over the threshold. The realm must not count as evaluated, or
+// its open alerts would resolve as cleared.
+func TestRule_GroupLimitReached_RealmIsNotEvaluated(t *testing.T) {
+	many := make([]keycloak.EventGroup, 0, 1000)
+	for i := 0; i < 1000; i++ {
+		many = append(many, keycloak.EventGroup{Client: fmt.Sprintf("app-%04d", i), Count: int64(2000 - i)})
+	}
+	counter := &groupsByRealm{groups: map[string][]keycloak.EventGroup{"acme": many, "small": clientGroups(9)}}
+	ev, _ := newRuleCheck(testRule(byClient), counter, nil, nil, "acme", "small").Evaluate(context.Background())
+	if ev.EvaluatedRealms["acme"] {
+		t.Error("realm acme is marked evaluated although its count was cut off at the limit")
+	}
+	if !ev.EvaluatedRealms["small"] {
+		t.Error("realm small, counted in full, is not marked evaluated")
+	}
+	_, summaries := split(ev.Alerts)
+	if s := summaries["acme"]; s == nil || !strings.Contains(s.Title, "or more") {
+		t.Errorf("summary title %v does not say \"or more\"; a notification shows the title", summaries["acme"])
+	}
+}
+
+// A group someone marked ignored, or resolved by hand while it was still over
+// the threshold, keeps its status when saved. It must not win a slot poll
+// after poll in place of a group that would be heard.
+func TestRule_IgnoredAndHandResolvedGroupsTakeNoSlot(t *testing.T) {
+	rule := testRule(func(r *config.ThresholdRuleConfig) { byClient(r); r.MaxOpenAlerts = 1 })
+	counter := &groupsByRealm{groups: map[string][]keycloak.EventGroup{"acme": clientGroups(9, 8, 7)}}
+
+	ignored := alertOf(t, "app-9", 9)
+	ignored.Status = domain.AlertStatusIgnored
+	handResolved := alertOf(t, "app-8", 8)
+	handResolved.Status = domain.AlertStatusResolved
+	handResolved.LastSeen = time.Now() // seen on the last poll: still detected
+	open := &openAlerts{stored: []*domain.Alert{ignored, handResolved}}
+
+	ev, _ := newRuleCheck(rule, counter, open, nil, "acme").Evaluate(context.Background())
+	groups, summaries := split(ev.Alerts)
+	if groups["app-7"] == nil {
+		t.Errorf("group alerts for %v: want app-7 to get the one slot", keysOf(groups))
+	}
+	if groups["app-9"] == nil || groups["app-8"] == nil {
+		t.Errorf("group alerts for %v: the ignored and hand-resolved groups must still be reported as detected", keysOf(groups))
+	}
+	if len(summaries) != 0 {
+		t.Errorf("summaries = %d, want none: nothing is left over", len(summaries))
+	}
+}
+
+// A resolved alert whose condition went away and has come back is a new
+// occurrence, and competes for a slot like any new group.
+func TestRule_RecurredGroupTakesASlot(t *testing.T) {
+	rule := testRule(func(r *config.ThresholdRuleConfig) { byClient(r); r.MaxOpenAlerts = 1 })
+	counter := &groupsByRealm{groups: map[string][]keycloak.EventGroup{"acme": clientGroups(9, 7)}}
+	recurred := alertOf(t, "app-9", 9)
+	recurred.Status = domain.AlertStatusResolved
+	recurred.LastSeen = time.Now().Add(-10 * testResolveAfter)
+
+	ev, _ := newRuleCheck(rule, counter, &openAlerts{stored: []*domain.Alert{recurred}}, nil, "acme").Evaluate(context.Background())
+	groups, summaries := split(ev.Alerts)
+	if groups["app-9"] == nil || groups["app-7"] != nil || summaries["acme"] == nil {
+		t.Errorf("group alerts for %v, summaries %d: want app-9 in the slot and app-7 in the summary", keysOf(groups), len(summaries))
+	}
+}
+
+// A candidate whose stored alert cannot be read is left alone this run, as
+// the service leaves it: taking it for new could reopen an ignored alert.
+func TestRule_LookupFails_CandidateWaits(t *testing.T) {
+	counter := &groupsByRealm{groups: map[string][]keycloak.EventGroup{"acme": clientGroups(9)}}
+	open := &openAlerts{getErr: errors.New("database unavailable")}
+	ev, err := newRuleCheck(testRule(byClient), counter, open, nil, "acme").Evaluate(context.Background())
+	if err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	groups, summaries := split(ev.Alerts)
+	if groups["app-9"] == nil || len(summaries) != 0 {
+		t.Errorf("group alerts for %v, summaries %d: want the group passed to the service, which skips it on the same failed read", keysOf(groups), len(summaries))
+	}
+}
+
+// One realm's count fails while it has an open alert: that alert keeps its
+// slot, is not reported again and is not resolved, and the other realm's new
+// group has to wait in the summary.
+func TestRule_RealmQueryFails_ItsOpenAlertKeepsItsSlot(t *testing.T) {
+	rule := testRule(func(r *config.ThresholdRuleConfig) { byClient(r); r.MaxOpenAlerts = 1 })
+	inA := alertOf(t, "a1", 9)
+	inA.RealmName = "a"
+	counter := &groupsByRealm{
+		groups: map[string][]keycloak.EventGroup{"b": {{Client: "b1", Count: 8}}},
+		errs:   map[string]error{"a": errors.New("database unavailable")},
+	}
+	ev, err := newRuleCheck(rule, counter, &openAlerts{alerts: []*domain.Alert{inA}}, nil, "a", "b").Evaluate(context.Background())
+	if err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	groups, summaries := split(ev.Alerts)
+	if len(groups) != 0 {
+		t.Errorf("group alerts for %v, want none: the one slot is held by realm a's open alert", keysOf(groups))
+	}
+	if summaries["b"] == nil {
+		t.Error("realm b's group is in no summary")
+	}
+	if ev.EvaluatedRealms["a"] {
+		t.Error("realm a is marked evaluated, so its open alert would resolve on a failed read")
 	}
 }
 

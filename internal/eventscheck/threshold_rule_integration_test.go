@@ -52,7 +52,7 @@ func newRuleFixture(t *testing.T, rule config.ThresholdRuleConfig, silencer Sile
 		client.DB().Unscoped().Where("tenant_id = ?", f.tenantID).Delete(&database.ConfigurationAlert{})
 	})
 	store := repoStore{f.repo}
-	check := NewThresholdRuleCheck(rule, f.counter, store, silencer, discardLogger{}, f.tenantID, staticRealms("acme"))
+	check := NewThresholdRuleCheck(rule, f.counter, store, silencer, discardLogger{}, f.tenantID, staticRealms("acme"), ruleResolveAfter)
 	opts := []Option{WithResolveAfter(ruleResolveAfter)}
 	if silencer != nil {
 		opts = append(opts, WithSilencer(silencer))

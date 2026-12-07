@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
+	alertspkg "github.com/DefensePoint/keycloak-monitoring/internal/alerts"
 	"github.com/DefensePoint/keycloak-monitoring/internal/alerts/clearing"
 	"github.com/DefensePoint/keycloak-monitoring/internal/config"
 	"github.com/DefensePoint/keycloak-monitoring/internal/domain"
@@ -20,9 +22,12 @@ type EventGroupCounter interface {
 	CountEventGroups(ctx context.Context, q keycloak.EventGroupQuery) ([]keycloak.EventGroup, error)
 }
 
-// OpenAlertLister lists a check's alerts that are still open.
+// OpenAlertLister reads a rule's stored alerts: the ones still open, which
+// hold the rule's slots, and any one alert by ID, to learn whether a group
+// that is over the threshold again was ignored or resolved by hand.
 type OpenAlertLister interface {
 	ListOpenAlertsByCheck(ctx context.Context, tenantID, checkType string) ([]*domain.Alert, error)
+	GetAlertByID(ctx context.Context, tenantID, alertID string) (*domain.Alert, error)
 }
 
 const (
@@ -57,10 +62,15 @@ type ThresholdRuleCheck struct {
 	logger   Logger
 	tenantID string
 	realmsFn RealmsFunc
+	// resolveAfter is the checker's resolve_after: how long a resolved
+	// alert's condition must have gone undetected for its return to count as
+	// a new occurrence.
+	resolveAfter time.Duration
 }
 
 // NewThresholdRuleCheck creates the check for rule, which must have been
-// through config.NormalizeThresholdRules. silencer may be nil.
+// through config.NormalizeThresholdRules. silencer may be nil. resolveAfter
+// is the checker service's; zero or less means clearing.DefaultResolveAfter.
 func NewThresholdRuleCheck(
 	rule config.ThresholdRuleConfig,
 	counter EventGroupCounter,
@@ -69,15 +79,20 @@ func NewThresholdRuleCheck(
 	log Logger,
 	tenantID string,
 	realmsFn RealmsFunc,
+	resolveAfter time.Duration,
 ) *ThresholdRuleCheck {
+	if resolveAfter <= 0 {
+		resolveAfter = clearing.DefaultResolveAfter
+	}
 	return &ThresholdRuleCheck{
-		rule:     rule,
-		counter:  counter,
-		open:     open,
-		silencer: silencer,
-		logger:   log.WithComponent("threshold_rule_check"),
-		tenantID: tenantID,
-		realmsFn: realmsFn,
+		resolveAfter: resolveAfter,
+		rule:         rule,
+		counter:      counter,
+		open:         open,
+		silencer:     silencer,
+		logger:       log.WithComponent("threshold_rule_check"),
+		tenantID:     tenantID,
+		realmsFn:     realmsFn,
 	}
 }
 
@@ -121,9 +136,16 @@ func (c *ThresholdRuleCheck) Evaluate(ctx context.Context) (clearing.Evaluation,
 	holdsSlot := make(map[string]bool, len(open))
 	for _, a := range open {
 		// A summary is told by its ID, which no group's alert can have.
-		if a.AlertID != c.alertID(a.RealmName, thresholdRuleOverflowKey) {
-			holdsSlot[a.AlertID] = true
+		if a.AlertID == c.alertID(a.RealmName, thresholdRuleOverflowKey) {
+			continue
 		}
+		// An open alert that has since been silenced stays open, unannounced,
+		// for as long as its group stays over the threshold. It gives up its
+		// slot, or silencing the loudest groups would shut every other out.
+		if c.silenced(a) {
+			continue
+		}
+		holdsSlot[a.AlertID] = true
 	}
 
 	end := time.Now()
@@ -158,8 +180,13 @@ func (c *ThresholdRuleCheck) Evaluate(ctx context.Context) (clearing.Evaluation,
 				"error", err.Error())
 			continue
 		}
-		ev.MarkRealmEvaluated(realm)
 		truncated[realm] = len(groups) >= thresholdRuleGroupLimit
+		if !truncated[realm] {
+			// Cut off at the limit, a group missing from the result may still
+			// be over the threshold: the realm's open alerts must not resolve
+			// as cleared, so it does not count as evaluated.
+			ev.MarkRealmEvaluated(realm)
+		}
 
 		for _, g := range groups {
 			alert := c.groupAlert(realm, g)
@@ -185,20 +212,18 @@ func (c *ThresholdRuleCheck) Evaluate(ctx context.Context) (clearing.Evaluation,
 		return fresh[i].alert.AlertID < fresh[j].alert.AlertID
 	})
 	free := c.rule.MaxOpenAlerts - len(holdsSlot)
-	if free < 0 {
-		free = 0
-	}
-	if free > len(fresh) {
-		free = len(fresh)
-	}
-	for _, cand := range fresh[:free] {
-		ev.Alerts = append(ev.Alerts, cand.alert)
-	}
 
 	// The rest are reported together, per realm, largest first.
 	leftOver := map[string][]ruleCandidate{}
-	for _, cand := range fresh[free:] {
-		leftOver[cand.alert.RealmName] = append(leftOver[cand.alert.RealmName], cand)
+	for _, cand := range fresh {
+		if free <= 0 {
+			leftOver[cand.alert.RealmName] = append(leftOver[cand.alert.RealmName], cand)
+			continue
+		}
+		ev.Alerts = append(ev.Alerts, cand.alert)
+		if c.opensAnAlert(ctx, cand.alert, end) {
+			free--
+		}
 	}
 	for _, realm := range realms {
 		if rest := leftOver[realm]; len(rest) > 0 {
@@ -207,6 +232,31 @@ func (c *ThresholdRuleCheck) Evaluate(ctx context.Context) (clearing.Evaluation,
 	}
 
 	return ev, nil
+}
+
+// opensAnAlert reports whether saving alert leaves it open, and so uses one of
+// the rule's slots. The service keeps the stored status of an alert that was
+// marked ignored, and of one resolved by hand while its group stayed over the
+// threshold: such a group is passed on as detected but opens nothing, and
+// must not take a slot, poll after poll, from a group that would be heard.
+// When the stored alert cannot be read the service skips it this run, so it
+// opens nothing either.
+func (c *ThresholdRuleCheck) opensAnAlert(ctx context.Context, alert *domain.Alert, now time.Time) bool {
+	existing, err := c.open.GetAlertByID(ctx, c.tenantID, alert.AlertID)
+	if err != nil {
+		return errors.Is(err, alertspkg.ErrNotFound)
+	}
+	if existing == nil {
+		return true
+	}
+	switch existing.Status {
+	case domain.AlertStatusIgnored:
+		return false
+	case domain.AlertStatusResolved:
+		return clearing.Reopens(existing, now, c.resolveAfter)
+	default:
+		return true
+	}
 }
 
 func (c *ThresholdRuleCheck) silenced(alert *domain.Alert) bool {
@@ -397,7 +447,7 @@ func (c *ThresholdRuleCheck) summaryAlert(realm string, rest []ruleCandidate, tr
 		Type:     domain.AlertTypeSecurity,
 		Severity: c.severity(),
 		Status:   domain.AlertStatusActive,
-		Title:    fmt.Sprintf("%s: %d more %s over threshold", c.title(), len(rest), noun),
+		Title:    fmt.Sprintf("%s: %s more %s over threshold", c.title(), howMany, noun),
 		Description: fmt.Sprintf("%s more %s in realm '%s' reached %d %s of %s within the last %s, beyond the %d alerts this rule keeps open at once (max_open_alerts). Largest: %s.",
 			howMany, noun, realm, c.rule.Threshold, c.countedThing(), c.selection(), c.rule.Window, c.rule.MaxOpenAlerts, strings.Join(names, "; ")),
 		ResourceType: thresholdRuleResourceType,

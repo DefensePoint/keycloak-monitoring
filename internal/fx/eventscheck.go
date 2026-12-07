@@ -164,7 +164,7 @@ func newEventsCheckWorkers(
 		build: func(tenantID string) (eventscheck.Service, bool) {
 			realmsFn := eventscheck.RealmsFunc(tenantRealmsFunc(realms, tenantID))
 			checks := buildEventsChecks(tenantID, realmsFn, events, checkerCfg, adaptedLog)
-			checks = append(checks, buildThresholdRuleChecks(tenantID, realmsFn, events, rules, alertStore, silencer, adaptedLog)...)
+			checks = append(checks, buildThresholdRuleChecks(tenantID, realmsFn, events, rules, alertStore, silencer, adaptedLog, checkerCfg.ResolveAfter)...)
 			if len(checks) == 0 {
 				return nil, false
 			}

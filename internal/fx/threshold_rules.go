@@ -23,13 +23,14 @@ func buildThresholdRuleChecks(
 	open eventscheck.OpenAlertLister,
 	silencer eventscheck.Silencer,
 	log eventscheck.Logger,
+	resolveAfter time.Duration,
 ) []eventscheck.Check {
 	var out []eventscheck.Check
 	for _, rule := range rules {
 		if !rule.AppliesToTenant(tenantID) {
 			continue
 		}
-		out = append(out, eventscheck.NewThresholdRuleCheck(rule, events, open, silencer, log, tenantID, realmsFn))
+		out = append(out, eventscheck.NewThresholdRuleCheck(rule, events, open, silencer, log, tenantID, realmsFn, resolveAfter))
 	}
 	return out
 }

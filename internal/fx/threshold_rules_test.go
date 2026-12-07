@@ -43,7 +43,7 @@ func TestBuildThresholdRuleChecks_AddsRulesForTenantInScope(t *testing.T) {
 	)
 	realmsFn := eventscheck.RealmsFunc(func(context.Context) ([]string, error) { return []string{"master"}, nil })
 	types := func(tenantID string) []string {
-		return checkTypes(buildThresholdRuleChecks(tenantID, realmsFn, ecEventReaderStub{}, rules, ecFakeAlertStore{}, nil, noopEventscheckLogger{}))
+		return checkTypes(buildThresholdRuleChecks(tenantID, realmsFn, ecEventReaderStub{}, rules, ecFakeAlertStore{}, nil, noopEventscheckLogger{}, 0))
 	}
 	if got := types("t1"); !slices.Equal(got, []string{"threshold_rule:everywhere", "threshold_rule:only-t1"}) {
 		t.Errorf("t1 runs %v, want both rules", got)
