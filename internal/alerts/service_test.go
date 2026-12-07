@@ -61,6 +61,10 @@ func (m *mockRepository) ListOpenByCheck(context.Context, string, string) ([]*do
 	return nil, nil
 }
 
+func (m *mockRepository) ListOpenByCheckPrefix(context.Context, string) ([]*domain.Alert, error) {
+	return nil, nil
+}
+
 func (m *mockRepository) ExistsIncludingDeleted(context.Context, string, string) (bool, error) {
 	return false, nil
 }

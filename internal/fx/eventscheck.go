@@ -98,6 +98,19 @@ func registerEventsCheckHooks(p EventsCheckParams) {
 	for _, warning := range thresholdRuleWarnings(p.Config.Keycloak.Global) {
 		logWarn(p.Logger, warning)
 	}
+	// Registered whether or not the checker runs: with it off, every rule
+	// alert is one nothing will resolve.
+	if p.Alerts != nil {
+		global := p.Config.Keycloak.Global
+		p.Lifecycle.Append(fx.Hook{
+			OnStart: func(ctx context.Context) error {
+				sweepCtx, cancel := context.WithTimeout(ctx, staleRuleAlertsTimeout)
+				defer cancel()
+				resolveStaleThresholdRuleAlerts(sweepCtx, p.Alerts, global, p.Logger)
+				return nil
+			},
+		})
+	}
 	if !checkerCfg.Enabled {
 		logInfo(p.Logger, "eventscheck globally disabled; no alert services constructed")
 		return
