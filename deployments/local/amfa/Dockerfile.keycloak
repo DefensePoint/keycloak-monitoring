@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Keycloak with the Adaptive MFA plugin and its admin UI, for the bundled demo's
 # AMFA tenant (make docker-demo-up AMFA=1). The JARs are the published plugin
-# 1.1.1 and admin UI 1.2.0 release assets, the versions the AMFA engine 1.3.0
+# 1.1.1 and admin UI 1.2.0 release assets, the versions the AMFA engine 1.4.0
 # quick start pins; each
 # build checks them against these digests, so a wrong or truncated download
 # fails the build instead of Keycloak.

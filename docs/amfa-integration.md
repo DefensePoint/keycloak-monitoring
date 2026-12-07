@@ -117,7 +117,7 @@ For a login AMFA scored, the event's details dialog on the Events page shows **W
 
 KMT shows what the engine recorded and does not work the reasons out itself, so three things have to hold for a login to have them:
 
-- The AMFA engine stores its reasons. That starts with the release after 1.3.0; an earlier engine sends none.
+- The AMFA engine stores its reasons. That starts with engine 1.4.0; an earlier engine sends none.
 - The tenant reads AMFA over its monitoring API (`amfa.api.base_url`). The database transport is kept for engines older than the API, which do not store reasons, and never returns them.
 - The login was scored after the engine was upgraded. Earlier logins keep their risk level without reasons, and the dialog says **AMFA did not record its reasons for this login.**
 
