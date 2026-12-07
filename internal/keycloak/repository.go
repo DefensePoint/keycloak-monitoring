@@ -18,6 +18,9 @@ type EventReader interface {
 	// CountAMFAFallbackLogins counts the realm's logins the AMFA plugin
 	// handled without the engine's decision.
 	CountAMFAFallbackLogins(ctx context.Context, tenantID, realmName string, from, to time.Time) (AMFAFallbackCounts, error)
+	// CountEventGroups counts the events q selects, per group, and returns
+	// the groups counting at least q.Min, largest first.
+	CountEventGroups(ctx context.Context, q EventGroupQuery) ([]EventGroup, error)
 	// StoredEventIDs returns which of ids the tenant has events stored under
 	// with a time from from to to.
 	StoredEventIDs(ctx context.Context, tenantID string, ids []string, from, to time.Time) (map[string]bool, error)
