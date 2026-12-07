@@ -5638,6 +5638,9 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "risk_level": {
+                    "type": "integer"
                 }
             }
         },

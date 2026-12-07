@@ -270,6 +270,64 @@ func TestReconcileAMFAMerges_RemergeWithoutReasonsKeepsTheStoredOnes(t *testing.
 	}
 }
 
+// When the engine answers the Keycloak plugin too late, the plugin applies the
+// realm's fallback level and Keycloak records it, while the engine still
+// stores its own decision under the same id. The merge keeps Keycloak's level,
+// so the reasons it brings over explain a different one: they must carry
+// AMFA's level so nothing shows them as the cause of the level applied.
+func TestReconcileAMFAMerges_FallbackLevelKeepsReasonsTiedToAmfasLevel(t *testing.T) {
+	repo, db := newReconcileTestRepo(t)
+	ctx := context.Background()
+
+	amfaEventID := testEventID(t, "amfa-corr")
+	kcEventID := testEventID(t, "kc")
+	amfaRowEventID := testEventID(t, "amfa-row")
+	now := time.Now().UTC().Truncate(time.Millisecond)
+
+	cleanupEventID(t, db, kcEventID)
+	cleanupEventID(t, db, amfaRowEventID)
+
+	kcEvent := &domain.Event{
+		TenantID: fixtureTenant, EventID: kcEventID, Type: "LOGIN",
+		Category: "authentication", Severity: "info", Description: "Keycloak LOGIN event",
+		Source: "keycloak:test-realm", SourceSystem: "keycloak", Status: "processed",
+		Timestamp: now, AMFAEventID: &amfaEventID, RiskLevel: intPtr(2),
+	}
+	if err := repo.Save(ctx, kcEvent); err != nil {
+		t.Fatalf("save keycloak event: %v", err)
+	}
+	amfaEvent := &domain.Event{
+		TenantID: fixtureTenant, EventID: amfaRowEventID, Type: "LOGIN",
+		Category: "authentication", Severity: "info", Description: "AMFA LOGIN event in realm test-realm",
+		Source: "amfa:test-realm", SourceSystem: "amfa", Status: "processed",
+		Timestamp: now, AMFAEventID: &amfaEventID,
+		RiskLevel: intPtr(4), FinalStatus: strPtr("LOGIN"), IsVPN: boolPtr(false),
+		RiskExplanation: &domain.RiskExplanation{
+			Mode: "weight", Reasons: []string{"Denylisted IP.", "Raising to Risk 4."}, RiskLevel: intPtr(4),
+		},
+	}
+	if err := repo.Save(ctx, amfaEvent); err != nil {
+		t.Fatalf("save amfa event: %v", err)
+	}
+	if _, err := repo.ReconcileAMFAMerges(ctx); err != nil {
+		t.Fatalf("ReconcileAMFAMerges: %v", err)
+	}
+
+	merged, err := repo.GetByTenantAndEventID(ctx, fixtureTenant, kcEventID)
+	if err != nil {
+		t.Fatalf("get merged keycloak event: %v", err)
+	}
+	if merged.RiskLevel == nil || *merged.RiskLevel != 2 {
+		t.Fatalf("risk_level: expected Keycloak's 2, got %v", merged.RiskLevel)
+	}
+	if merged.RiskExplanation == nil || merged.RiskExplanation.RiskLevel == nil || *merged.RiskExplanation.RiskLevel != 4 {
+		t.Fatalf("risk_explanation: expected AMFA's reasons tied to its level 4, got %+v", merged.RiskExplanation)
+	}
+	if merged.RiskExplanation.Applies(merged.RiskLevel) {
+		t.Error("Applies = true, want false: the reasons explain Risk 4, the event shows Risk 2")
+	}
+}
+
 func TestReconcileAMFAMerges_KeycloakRiskLevelWinsOverAmfa(t *testing.T) {
 	repo, db := newReconcileTestRepo(t)
 	ctx := context.Background()

@@ -98,6 +98,12 @@ it gets one of three lines from `missingRiskReasonsMessage`: "did not record"
 once its AMFA data is merged (`final_status` set), "not yet" while that data
 may still arrive (under 10 minutes old), and "not available" after that.
 
+`risk_explanation.risk_level` is AMFA's own level. When it differs from the
+event's `risk_level` (`riskReasonsApply` is false), Keycloak applied another
+level, normally the realm's fallback because the engine answered too late. The
+reasons are then not listed under "Why this risk level"; they go in a separate
+"AMFA's decision (not applied)" section with AMFA's level.
+
 ## Event Types (Keycloak)
 Common event types:
 - `LOGIN` - User login

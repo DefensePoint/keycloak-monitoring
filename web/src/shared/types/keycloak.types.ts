@@ -135,6 +135,13 @@ export interface RiskExplanation {
   /** "weight", "bayesian", or "history-gate" (too little login history to profile). */
   mode: string;
   reasons: string[];
+  /**
+   * The level these reasons lead to: AMFA's own decision. It can differ from
+   * the event's risk_level when the engine answered the Keycloak plugin too
+   * late and the plugin applied the realm's fallback level instead. Absent for
+   * an explanation stored before KMT kept the level with it.
+   */
+  risk_level?: RiskLevel;
 }
 
 /** Risk level from the AMFA decision engine (ACR semantics), 1 (low) .. 4 (rejected). */

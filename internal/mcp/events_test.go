@@ -650,6 +650,52 @@ func TestGetEventReturnsTheRiskExplanation(t *testing.T) {
 	if !slices.Equal(out.RiskExplanation.Reasons, want) {
 		t.Errorf("reasons = %q, want %q", out.RiskExplanation.Reasons, want)
 	}
+	if !out.RiskExplanation.Applied {
+		t.Error("applied = false, want true for an explanation with no level of its own")
+	}
+}
+
+// The plugin applied the realm's fallback level because the engine answered
+// too late; the engine's reasons explain its own level, not the event's.
+func TestGetEventMarksReasonsForALevelNotApplied(t *testing.T) {
+	cases := []struct {
+		name        string
+		eventLevel  int
+		reasonLevel int
+		wantApplied bool
+	}{
+		{"levels agree", 3, 3, true},
+		{"fallback level applied", 3, 1, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := &mockEventReader{
+				getFn: func(context.Context, string, string) (*domain.Event, error) {
+					row := eventInRealm(1, "ev-1", "prod", time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC))
+					eventLevel, reasonLevel := tc.eventLevel, tc.reasonLevel
+					row.RiskLevel = &eventLevel
+					row.RiskExplanation = &domain.RiskExplanation{
+						Mode: "weight", Reasons: []string{"Lowering to Risk 1."}, RiskLevel: &reasonLevel,
+					}
+					return row, nil
+				},
+			}
+			ts := eventServer(t, permsWithPolicies(nil), reader)
+
+			var out eventSummary
+			callToolOK(t, ts, "get_event", map[string]any{"tenant": "tenant-a", "event_id": "ev-1"}, &out)
+
+			if out.RiskExplanation == nil {
+				t.Fatal("risk_explanation is absent")
+			}
+			if out.RiskExplanation.Applied != tc.wantApplied {
+				t.Errorf("applied = %v, want %v", out.RiskExplanation.Applied, tc.wantApplied)
+			}
+			if out.RiskExplanation.RiskLevel == nil || *out.RiskExplanation.RiskLevel != tc.reasonLevel {
+				t.Errorf("risk_explanation.risk_level = %v, want %d", out.RiskExplanation.RiskLevel, tc.reasonLevel)
+			}
+		})
+	}
 }
 
 func TestGetEventWithoutRiskExplanationOmitsTheField(t *testing.T) {

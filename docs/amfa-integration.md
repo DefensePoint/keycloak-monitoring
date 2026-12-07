@@ -123,6 +123,12 @@ KMT shows what the engine recorded and does not work the reasons out itself, so 
 
 The reasons reach KMT with the login's other AMFA details, on the AMFA mirror's next poll. The mirror polls every 20 seconds unless `keycloak.global.amfa_mirror.poll_interval` says otherwise, so the reasons trail the login's row by up to that long, and often not at all. Until then a new login can show its risk level alone, and the dialog says the reasons are not there yet. When a login is more than 10 minutes old and its AMFA details still have not arrived, the dialog says the reasons are not available: the level on the event came from Keycloak alone, because the AMFA engine could not be reached and the realm's fallback level applied, or because the AMFA mirror is off for the realm. A shorter interval shortens the wait at the cost of one more AMFA request per realm and one more merge pass over the events table on every poll.
 
+### When the level shown is not AMFA's
+
+The Adaptive MFA plugin waits 5 seconds for the engine. If the engine has not answered by then, the plugin applies the realm's fallback level, and that is the level Keycloak records on the login. The engine still finishes, stores its own decision and reasons under the same AMFA event id, and KMT merges them onto the login. So the reasons explain a level that was not applied, for example Risk 1 under a login that went through at the fallback Risk 3.
+
+KMT keeps AMFA's level with its reasons and does not show them as the cause of a different level. In that case **Why this risk level** says the level is not AMFA's decision, and a separate **AMFA's decision (not applied)** section shows the engine's level and reasons. These are often the logins the AMFA fallback alert points to, and the engine's reasons show what it would have decided. In `risk_explanation`, `risk_level` is the engine's level, and the MCP `get_event` tool also sets `applied` to `false`.
+
 The reasons name signals, counts and levels (for example "2 signal(s) differ from this user's norm: browser and device"), not the values compared. KMT keeps at most 32 reasons of 600 characters each per login.
 
 ## Which realms show AMFA sections

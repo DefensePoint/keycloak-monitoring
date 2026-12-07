@@ -75,6 +75,11 @@ func TestToDomainEvent_CarriesTheRiskExplanation(t *testing.T) {
 	if got := ev.RiskExplanation.Reasons; len(got) != 2 || got[0] != "Signals pushing risk up: browser." || got[1] != "Raising to Risk 3." {
 		t.Errorf("Reasons = %v, want the two AMFA reasons in order", got)
 	}
+	// The merge can replace the event's level with Keycloak's, so the reasons
+	// carry the level they explain.
+	if got := ev.RiskExplanation.RiskLevel; got == nil || *got != 3 {
+		t.Errorf("RiskLevel = %v, want the AMFA row's 3", got)
+	}
 }
 
 func TestToDomainEvent_NoRiskExplanationStaysNil(t *testing.T) {

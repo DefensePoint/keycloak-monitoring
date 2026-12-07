@@ -453,8 +453,11 @@ func (r *Repository) ReconcileAMFAMerges(ctx context.Context) (int64, error) {
 			    system_language = a.system_language,
 			    screen_resolution = a.screen_resolution,
 			    risk_level = COALESCE(k.risk_level, a.risk_level),
-			    -- The reasons belong to the level: only AMFA has them, so they
-			    -- come from the AMFA row whichever side supplied the level.
+			    -- Only AMFA has reasons, so they come from the AMFA row whichever
+			    -- side supplied the level. They carry AMFA's own level inside
+			    -- them, so when Keycloak's level differs (the plugin applied the
+			    -- realm's fallback level because the engine answered too late)
+			    -- the app and MCP can tell they explain a level not applied.
 			    --
 			    -- COALESCE, so a merge never erases reasons already stored. The
 			    -- mirror re-reads the newest AMFA event every cycle and it is

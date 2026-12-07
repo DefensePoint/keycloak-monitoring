@@ -5,6 +5,7 @@ import {
   EventsPage,
   getSeverityColor,
   missingRiskReasonsMessage,
+  riskReasonsApply,
   scoringModeLabel,
 } from "./EventsPage";
 import { useTenant } from "@/shared/context";
@@ -1117,6 +1118,87 @@ describe("EventsPage", () => {
       ).not.toBeInTheDocument();
     });
 
+    // The engine answered the Keycloak plugin too late: Keycloak applied the
+    // realm's fallback level (3), while the engine still stored its own
+    // decision (1) and its reasons. Those reasons must not sit under the
+    // Risk 3 badge as if they explained it.
+    it("shows AMFA's reasons apart, as a decision not applied, when its level differs from the event's", async () => {
+      mockSearchParams = new URLSearchParams("event=event-scored");
+      mockUseEvents.mockReturnValue({
+        data: {
+          events: [
+            {
+              ...scoredEvent,
+              final_status: "LOGIN",
+              risk_explanation: {
+                mode: "weight",
+                reasons: [
+                  "No signal differs from this user's norm.",
+                  "Risk 1.",
+                ],
+                risk_level: 1,
+              },
+            },
+          ],
+          total: 1,
+        },
+        isLoading: false,
+        isError: false,
+      });
+
+      render(<EventsPage />);
+
+      expect(
+        await screen.findByText(/^This level is not AMFA's decision\./),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("list", { name: "Reasons for the risk level" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("AMFA did not record its reasons for this login."),
+      ).not.toBeInTheDocument();
+
+      expect(
+        screen.getByText("AMFA's decision (not applied)"),
+      ).toBeInTheDocument();
+      const list = screen.getByRole("list", {
+        name: "Reasons for AMFA's decision",
+      });
+      expect(
+        within(list)
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual(["No signal differs from this user's norm.", "Risk 1."]);
+    });
+
+    it("shows no separate AMFA decision when the reasons explain the level shown", async () => {
+      mockSearchParams = new URLSearchParams("event=event-scored");
+      mockUseEvents.mockReturnValue({
+        data: {
+          events: [
+            {
+              ...scoredEvent,
+              risk_explanation: {
+                mode: "weight",
+                reasons: ["Raising to Risk 3."],
+                risk_level: 3,
+              },
+            },
+          ],
+          total: 1,
+        },
+        isLoading: false,
+        isError: false,
+      });
+
+      render(<EventsPage />);
+
+      await screen.findByRole("list", { name: "Reasons for the risk level" });
+      expect(
+        screen.queryByText("AMFA's decision (not applied)"),
+      ).not.toBeInTheDocument();
+    });
+
     it("says nothing about reasons for an AMFA event that was never scored", async () => {
       mockSearchParams = new URLSearchParams("event=event-scored");
       mockUseEvents.mockReturnValue({
@@ -1320,6 +1402,33 @@ describe("missingRiskReasonsMessage", () => {
     expect(missingRiskReasonsMessage({ timestamp: "not a date" }, now)).toMatch(
       /^AMFA's reasons are not available for this login\./,
     );
+  });
+});
+
+describe("riskReasonsApply", () => {
+  const explanation = (risk_level?: 1 | 2 | 3 | 4) => ({
+    mode: "weight",
+    reasons: ["a reason"],
+    risk_level,
+  });
+
+  it("is true when the reasons lead to the level shown", () => {
+    expect(
+      riskReasonsApply({ risk_level: 3, risk_explanation: explanation(3) }),
+    ).toBe(true);
+  });
+
+  it("is false when Keycloak applied another level than AMFA's", () => {
+    expect(
+      riskReasonsApply({ risk_level: 3, risk_explanation: explanation(1) }),
+    ).toBe(false);
+  });
+
+  it("takes reasons without a level of their own to explain the level shown", () => {
+    expect(
+      riskReasonsApply({ risk_level: 3, risk_explanation: explanation() }),
+    ).toBe(true);
+    expect(riskReasonsApply({ risk_level: 3 })).toBe(true);
   });
 });
 

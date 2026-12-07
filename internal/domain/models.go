@@ -54,9 +54,28 @@ type Event struct {
 
 // RiskExplanation is the AMFA engine's account of why a login got its risk
 // level: the scoring mode it ran in and its ordered, plain-English steps.
+//
+// RiskLevel is the level these reasons lead to: AMFA's own decision. It
+// usually equals the event's RiskLevel, but not always. When the engine does
+// not answer the Keycloak plugin within its timeout, the plugin applies the
+// realm's fallback level and Keycloak records that, while the engine still
+// finishes, stores its own decision under the same AMFA event id, and the
+// merge brings its reasons onto the Keycloak event. The reasons then explain
+// a level that was not applied, and Applies says so. Nil for an explanation
+// stored before the level was kept with it.
 type RiskExplanation struct {
-	Mode    string   `json:"mode"`
-	Reasons []string `json:"reasons"`
+	Mode      string   `json:"mode"`
+	Reasons   []string `json:"reasons"`
+	RiskLevel *int     `json:"risk_level,omitempty"`
+}
+
+// Applies reports whether the explanation accounts for the given event risk
+// level: false only when both levels are known and differ.
+func (e *RiskExplanation) Applies(eventRiskLevel *int) bool {
+	if e == nil || e.RiskLevel == nil || eventRiskLevel == nil {
+		return true
+	}
+	return *e.RiskLevel == *eventRiskLevel
 }
 
 // AuthMethod represents the authentication method used for a user
