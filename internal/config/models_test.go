@@ -426,6 +426,30 @@ func TestAmfaCheckerConfig_ApplyDefaults(t *testing.T) {
 	}
 }
 
+func TestAmfaMirrorConfig_ApplyDefaults(t *testing.T) {
+	var c AmfaMirrorConfig
+	c.ApplyDefaults()
+	if c.PollInterval != 20*time.Second {
+		t.Errorf("PollInterval default = %v, want 20s", c.PollInterval)
+	}
+	if c.BackfillDays != 1 {
+		t.Errorf("BackfillDays default = %d, want 1", c.BackfillDays)
+	}
+}
+
+// A deployment that set the interval keeps it: only an unset value moves with
+// the default.
+func TestAmfaMirrorConfig_ApplyDefaults_PreservesExplicit(t *testing.T) {
+	c := AmfaMirrorConfig{PollInterval: 30 * time.Second, BackfillDays: 7}
+	c.ApplyDefaults()
+	if c.PollInterval != 30*time.Second {
+		t.Errorf("PollInterval = %v, want the configured 30s", c.PollInterval)
+	}
+	if c.BackfillDays != 7 {
+		t.Errorf("BackfillDays = %d, want the configured 7", c.BackfillDays)
+	}
+}
+
 func TestAmfaCheckerConfig_ApplyDefaults_PreservesExplicit(t *testing.T) {
 	c := AmfaCheckerConfig{
 		PollInterval: 30 * time.Second,

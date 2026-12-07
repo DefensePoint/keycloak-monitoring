@@ -655,14 +655,22 @@ type ThresholdCheckConfig struct {
 // keycloak.global.amfa_mirror. Disabled by default; operators opt in.
 type AmfaMirrorConfig struct {
 	Enabled      bool          `mapstructure:"enabled"`       // master switch; default false
-	PollInterval time.Duration `mapstructure:"poll_interval"` // default 30s
+	PollInterval time.Duration `mapstructure:"poll_interval"` // default 20s
 	BackfillDays int           `mapstructure:"backfill_days"` // first-run lookback; default 1
 }
+
+// DefaultAmfaMirrorPollInterval is how often the mirror reads AMFA when
+// poll_interval is not set. A login's AMFA details (location, device, the
+// reasons for its risk level) reach its event on the mirror's next poll, so
+// this is the longest they trail the login's own row. Every poll costs one
+// AMFA request per realm and a merge pass over the events table, which is what
+// a shorter interval pays for.
+const DefaultAmfaMirrorPollInterval = 20 * time.Second
 
 // ApplyDefaults fills zero values with production defaults.
 func (c *AmfaMirrorConfig) ApplyDefaults() {
 	if c.PollInterval <= 0 {
-		c.PollInterval = 30 * time.Second
+		c.PollInterval = DefaultAmfaMirrorPollInterval
 	}
 	if c.BackfillDays <= 0 {
 		c.BackfillDays = 1

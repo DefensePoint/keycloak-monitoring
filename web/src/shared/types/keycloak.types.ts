@@ -107,6 +107,12 @@ export interface KeycloakEvent {
   // (merged by the backend on amfa_event_id); absent on plain Keycloak events.
   amfa_event_id?: string;
   risk_level?: RiskLevel;
+  /**
+   * Why AMFA gave the login its risk level. Absent when AMFA stored no reasons
+   * for it: no risk decision, or a login scored before the AMFA engine
+   * recorded them.
+   */
+  risk_explanation?: RiskExplanation;
   final_status?: string;
   is_vpn?: boolean;
   country?: string;
@@ -118,6 +124,24 @@ export interface KeycloakEvent {
   device?: string;
   system_language?: string;
   screen_resolution?: string;
+}
+
+/**
+ * The AMFA engine's own account of a risk decision: the scoring mode it ran in
+ * and its ordered, plain-English steps. Displayed as received, never derived
+ * here.
+ */
+export interface RiskExplanation {
+  /** "weight", "bayesian", or "history-gate" (too little login history to profile). */
+  mode: string;
+  reasons: string[];
+  /**
+   * The level these reasons lead to: AMFA's own decision. It can differ from
+   * the event's risk_level when the engine answered the Keycloak plugin too
+   * late and the plugin applied the realm's fallback level instead. Absent for
+   * an explanation stored before KMT kept the level with it.
+   */
+  risk_level?: RiskLevel;
 }
 
 /** Risk level from the AMFA decision engine (ACR semantics), 1 (low) .. 4 (rejected). */

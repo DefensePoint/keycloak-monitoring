@@ -57,6 +57,7 @@ import { Refresh } from "@mui/icons-material";
 import { MRT_OPTIONS_WITH_TOOLBAR } from "@/shared/constants";
 import { hasEventLocation, type TimeRangeValue } from "@/shared/utils";
 import type { EventFilters as EventFilterValues } from "@/shared/services";
+import type { RiskExplanation } from "@/shared/types";
 import type { Event as EventType } from "../types";
 import { EventFilters } from "../components/EventFilters";
 
@@ -88,6 +89,122 @@ export function getSeverityColor(severity: string): SeverityColor {
  * with too little land around them to place the point; taller and the map
  * pushes the AMFA fields below it out of the dialog's first screenful.
  */
+const RISK_REASONS_NOT_RECORDED =
+  "AMFA did not record its reasons for this login.";
+const RISK_REASONS_NOT_YET =
+  "No reasons from AMFA for this login yet. They arrive with its other AMFA details, normally within a minute.";
+const RISK_LEVEL_NOT_AMFAS =
+  "This level is not AMFA's decision. Keycloak applied it without AMFA's answer, most likely the realm's fallback level because AMFA did not answer in time. AMFA finished scoring the login afterwards; its decision is below.";
+const RISK_REASONS_UNAVAILABLE =
+  "AMFA's reasons are not available for this login. Its AMFA details never reached this event: either the AMFA engine did not score the login (it could not be reached and the realm's fallback level applied), or AMFA events are not being read for this realm.";
+
+/**
+ * How long a login's AMFA details may still be on their way. The AMFA mirror
+ * polls every 20 seconds by default, and an AMFA row that finds no login event
+ * of its own type is merged onto another of the login's events after 5
+ * minutes; past this, nothing more is coming.
+ */
+const AMFA_DETAILS_PENDING_MS = 10 * 60 * 1000;
+
+/**
+ * What to say for a scored login that has no reasons.
+ *
+ * final_status arrives with the rest of the login's AMFA data, so its presence
+ * means that data was merged onto the event and the engine sent no reasons
+ * with it. Without it the data has not been merged: for a recent login it is
+ * probably still on its way, and for an older one it is not coming, because
+ * the level on the event came from Keycloak alone.
+ */
+export function missingRiskReasonsMessage(
+  event: Pick<EventType, "final_status" | "timestamp">,
+  now: number = Date.now(),
+): string {
+  if (event.final_status) {
+    return RISK_REASONS_NOT_RECORDED;
+  }
+  const age = now - new Date(event.timestamp).getTime();
+  // An unreadable timestamp gives NaN, which fails this comparison and falls
+  // through to "unavailable", the claim that makes no promise.
+  return age < AMFA_DETAILS_PENDING_MS
+    ? RISK_REASONS_NOT_YET
+    : RISK_REASONS_UNAVAILABLE;
+}
+
+/**
+ * Whether the event's AMFA reasons explain the risk level it shows. They do
+ * not when AMFA's own level, which the reasons carry, differs from the
+ * event's: Keycloak applied another level, normally the realm's fallback
+ * because the engine answered too late, and the engine still stored its
+ * decision for the login. Reasons without a level of their own are taken to
+ * explain the event's.
+ */
+export function riskReasonsApply(
+  event: Pick<EventType, "risk_level" | "risk_explanation">,
+): boolean {
+  const reasonsLevel = event.risk_explanation?.risk_level;
+  if (reasonsLevel == null || event.risk_level == null) {
+    return true;
+  }
+  return reasonsLevel === event.risk_level;
+}
+
+interface RiskReasonsListProps {
+  explanation: RiskExplanation;
+  label: string;
+}
+
+/** AMFA's ordered reasons and the scoring mode, shown as received. */
+function RiskReasonsList({ explanation, label }: RiskReasonsListProps) {
+  return (
+    <>
+      <Box
+        component="ol"
+        aria-label={label}
+        sx={{
+          mt: 0.5,
+          mb: 0,
+          pl: 2.5,
+          display: "flex",
+          flexDirection: "column",
+          gap: 0.5,
+        }}
+      >
+        {explanation.reasons.map((reason, index) => (
+          <Typography key={index} component="li" variant="body2">
+            {reason}
+          </Typography>
+        ))}
+      </Box>
+      {explanation.mode && (
+        <Typography
+          variant="caption"
+          sx={{ display: "block", mt: 0.5, color: "text.secondary" }}
+        >
+          Scoring: {scoringModeLabel(explanation.mode)}
+        </Typography>
+      )}
+    </>
+  );
+}
+
+/**
+ * A readable name for the scoring mode the AMFA engine reports with a risk
+ * explanation. An unrecognised mode is shown as received, so a mode a newer
+ * engine adds is still displayed.
+ */
+export function scoringModeLabel(mode: string): string {
+  switch (mode) {
+    case "weight":
+      return "weighted signals";
+    case "bayesian":
+      return "Bayesian model";
+    case "history-gate":
+      return "not enough login history to profile the account";
+    default:
+      return mode;
+  }
+}
+
 const EMBEDDED_MAP_HEIGHT = 368;
 
 export function EventsPage() {
@@ -1018,6 +1135,66 @@ export function EventsPage() {
                         <RiskBadge risk={selectedEvent.risk_level} />
                       </Box>
                     </Box>
+                    {selectedEvent.risk_level != null && (
+                      <Box>
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            textTransform: "uppercase",
+                            letterSpacing: "0.05em",
+                            color: "text.secondary",
+                          }}
+                        >
+                          Why this risk level
+                        </Typography>
+                        {selectedEvent.risk_explanation?.reasons?.length ? (
+                          riskReasonsApply(selectedEvent) ? (
+                            <RiskReasonsList
+                              explanation={selectedEvent.risk_explanation}
+                              label="Reasons for the risk level"
+                            />
+                          ) : (
+                            <Typography
+                              variant="body2"
+                              sx={{ mt: 0.5, color: "text.secondary" }}
+                            >
+                              {RISK_LEVEL_NOT_AMFAS}
+                            </Typography>
+                          )
+                        ) : (
+                          <Typography
+                            variant="body2"
+                            sx={{ mt: 0.5, color: "text.secondary" }}
+                          >
+                            {missingRiskReasonsMessage(selectedEvent)}
+                          </Typography>
+                        )}
+                      </Box>
+                    )}
+                    {selectedEvent.risk_explanation?.reasons?.length &&
+                    !riskReasonsApply(selectedEvent) ? (
+                      <Box>
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            textTransform: "uppercase",
+                            letterSpacing: "0.05em",
+                            color: "text.secondary",
+                          }}
+                        >
+                          AMFA's decision (not applied)
+                        </Typography>
+                        <Box sx={{ mt: 0.5 }}>
+                          <RiskBadge
+                            risk={selectedEvent.risk_explanation.risk_level}
+                          />
+                        </Box>
+                        <RiskReasonsList
+                          explanation={selectedEvent.risk_explanation}
+                          label="Reasons for AMFA's decision"
+                        />
+                      </Box>
+                    ) : null}
                     {selectedEvent.final_status && (
                       <Box>
                         <Typography

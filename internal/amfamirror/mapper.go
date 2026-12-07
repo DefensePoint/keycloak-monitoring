@@ -50,6 +50,7 @@ func ToDomainEvent(row amfa.EventRow, tenantID, realm string, user *amfa.Keycloa
 		Timestamp:        row.EventTime,
 		AMFAEventID:      &amfaEventID,
 		RiskLevel:        row.RiskLevel,
+		RiskExplanation:  riskExplanationFor(row),
 		FinalStatus:      row.FinalStatus,
 		Country:          row.Country,
 		City:             row.City,
@@ -84,6 +85,24 @@ func ToDomainEvent(row amfa.EventRow, tenantID, realm string, user *amfa.Keycloa
 		ev.RawData = string(raw)
 	}
 	return ev
+}
+
+// riskExplanationFor carries AMFA's reasons for the row's risk level onto the
+// platform event, or nil when AMFA reported none. The row's level goes with
+// them: the merge keeps the Keycloak event's own level, which can differ (see
+// domain.RiskExplanation), and the reasons must stay tied to the level they
+// explain.
+func riskExplanationFor(row amfa.EventRow) *domain.RiskExplanation {
+	explanation := row.RiskExplanation.Bounded()
+	if explanation == nil {
+		return nil
+	}
+	var level *int
+	if row.RiskLevel != nil {
+		v := *row.RiskLevel
+		level = &v
+	}
+	return &domain.RiskExplanation{Mode: explanation.Mode, Reasons: explanation.Reasons, RiskLevel: level}
 }
 
 // severityForType maps AMFA event types to the platform severity vocabulary.
