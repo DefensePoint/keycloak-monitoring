@@ -69,8 +69,8 @@ make docker-demo-up AMFA=1
 adds a third tenant, `Bundled Keycloak with AMFA`: a Keycloak 26.6 with the
 [Adaptive MFA](https://github.com/DefensePoint/keycloak-adaptive-mfa) plugin and
 its admin UI (plugin 1.1.1, admin UI 1.2.0), the [AMFA engine](https://github.com/DefensePoint/keycloak-adaptive-mfa-engine)
-1.3.0 with its own PostgreSQL and Redis, and a Mailpit that catches the email
-step-up codes. Its `test-amfa` realm is the engine's 1.3.0 test realm
+1.4.0 with its own PostgreSQL and Redis, and a Mailpit that catches the email
+step-up codes. Its `test-amfa` realm is the engine's 1.4.0 test realm
 (`deployments/local/amfa/test-amfa-realm.json`, with `frontendUrl`,
 `adaptiveAuthEndpoint` and the `test-login` redirect changed for this stack, and
 the user `alice` added). KMT reads it over the engine's monitoring API, with the
