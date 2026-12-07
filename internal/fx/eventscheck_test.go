@@ -74,7 +74,7 @@ func newEventsWorkersUnderTest(t *testing.T, checkerCfg config.EventCheckerConfi
 	t.Helper()
 	checkerCfg.Enabled = true
 	checkerCfg.PollInterval = time.Hour
-	w := newEventsCheckWorkers(checkerCfg, events, ecRealmRepoStub{}, ecFakeAlertStore{}, ecFakeNotifier{}, nil, nil)
+	w := newEventsCheckWorkers(checkerCfg, nil, events, ecRealmRepoStub{}, ecFakeAlertStore{}, ecFakeNotifier{}, nil, nil)
 	lc := fxtest.NewLifecycle(t)
 	w.hook(lc, tenants)
 	lc.RequireStart()
@@ -215,7 +215,7 @@ func TestBuildEventsChecks_AbsentWhenDisabled(t *testing.T) {
 // The event checker starts before the monitoring module loads the tenant
 // cache, and before the HTTP server serves, so it loads the cache itself.
 func TestEventsCheckWorkers_LoadTheTenantCache(t *testing.T) {
-	w := newEventsCheckWorkers(config.EventCheckerConfig{}, ecEventReaderStub{}, ecRealmRepoStub{}, ecFakeAlertStore{}, ecFakeNotifier{}, nil, nil)
+	w := newEventsCheckWorkers(config.EventCheckerConfig{}, nil, ecEventReaderStub{}, ecRealmRepoStub{}, ecFakeAlertStore{}, ecFakeNotifier{}, nil, nil)
 	if !w.loadTenants {
 		t.Fatal("event check workers do not load the tenant cache")
 	}

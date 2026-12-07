@@ -629,6 +629,76 @@ keycloak:
           time_window: 5m
 
     # =========================================================================
+    # THRESHOLD RULES
+    # =========================================================================
+    # Your own threshold checks on Keycloak events: alert when the events a
+    # rule selects reach a count within a time window. The rules run in the
+    # event checker above, so they need event_checker.enabled: true, and they
+    # resolve, re-notify and honour silences like its built-in checks.
+    #
+    # A rule alerts at count >= threshold, so "more than 10" is threshold: 11.
+    #
+    # Fields of a rule:
+    #   id               required; lower-case letters, digits and hyphens
+    #   event_type       required; one name or a list; * matches any characters
+    #   error            only events with one of these errors (* allowed)
+    #   error_not        drop events with one of these errors (* allowed)
+    #   client_id        only events of this client, or of these clients
+    #   user_exists      true: only events Keycloak tied to an existing user
+    #   group_by         count separately per client, user or ip (any of
+    #                    them); empty counts the realm as a whole
+    #   count            events (default), distinct_ips or distinct_users
+    #   threshold        required; alert when the count reaches it
+    #   window           required; how far back to count, such as 15m or 1h
+    #   severity         info, warning (default) or critical
+    #   max_open_alerts  at most this many open alerts per tenant (default
+    #                    10); further groups share one summary alert per realm
+    #   tenants, realms  where the rule runs; empty means everywhere
+    #   title            alert title, in place of "<id>: threshold reached"
+    #
+    # A rule and a built-in check on the same event type both alert, and so
+    # does the event monitor when it alerts on that type: startup logs a
+    # warning for each. Turn off the built-in check a rule replaces; the rules
+    # below replace login_error, client_error and idp_error.
+    #
+    # To silence a rule, match its id:
+    #   matchers: { field_matches: { rule_id: "idp-errors" } }
+    # A rule on a single event type is also matched by alert_type, as the
+    # built-in checks are.
+    #
+    # Remove the leading "# " from the lines below to use them.
+    #
+    # threshold_rules:
+    #   # Wrong passwords and unknown users across a realm.
+    #   - id: login-bad-credentials
+    #     event_type: LOGIN_ERROR
+    #     error: ["invalid_user_credentials", "user_not_found"]
+    #     threshold: 11
+    #     window: 15m
+    #   # One account tried from several addresses.
+    #   - id: login-one-account-many-ips
+    #     event_type: LOGIN_ERROR
+    #     group_by: [user]
+    #     count: distinct_ips
+    #     threshold: 4
+    #     window: 1h
+    #   # A client sending a secret Keycloak rejects, per client.
+    #   - id: client-secret-rejected
+    #     event_type: CLIENT_LOGIN_ERROR
+    #     error: ["invalid_client_credentials"]
+    #     group_by: [client]
+    #     threshold: 3
+    #     window: 15m
+    #     severity: critical
+    #   # Identity provider errors, without the ones an expired browser
+    #   # session causes.
+    #   - id: idp-errors
+    #     event_type: "IDENTITY_PROVIDER_*_ERROR"
+    #     error_not: ["cookie_not_found"]
+    #     threshold: 6
+    #     window: 15m
+
+    # =========================================================================
     # AMFA CHECKER
     # =========================================================================
     # AMFA risk-alert checker. Converts high-risk AMFA login events into KMT
@@ -805,7 +875,7 @@ keycloak:
       # These settings override keycloak.global for this tenant only, using the
       # same keys. Settings left out keep the global value; a list replaces the
       # global list. realms, polling, events, connection and infinispan_port
-      # apply per tenant. config_checker, event_checker, event_monitor, amfa_checker,
+      # apply per tenant. config_checker, event_checker, event_monitor, threshold_rules, amfa_checker,
       # amfa_mirror, amfa_authenticator_ids, version_checker,
       # infinispan_enabled and connection.allow_private_ranges are only read
       # from keycloak.global;

@@ -85,4 +85,5 @@ var (
 	_ Evaluator = (*CodeToTokenErrorCheck)(nil)
 	_ Evaluator = (*IdpErrorCheck)(nil)
 	_ Evaluator = (*CommonErrorCheck)(nil)
+	_ Evaluator = (*ThresholdRuleCheck)(nil)
 )

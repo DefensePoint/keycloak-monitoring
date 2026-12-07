@@ -95,26 +95,46 @@ type EventsCheckParams struct {
 
 func registerEventsCheckHooks(p EventsCheckParams) {
 	checkerCfg := p.Config.Keycloak.Global.EventChecker
+	for _, warning := range thresholdRuleWarnings(p.Config.Keycloak.Global) {
+		logWarn(p.Logger, warning)
+	}
+	// Registered whether or not the checker runs: with it off, every rule
+	// alert is one nothing will resolve.
+	if p.Alerts != nil {
+		global := p.Config.Keycloak.Global
+		p.Lifecycle.Append(fx.Hook{
+			OnStart: func(ctx context.Context) error {
+				sweepCtx, cancel := context.WithTimeout(ctx, staleRuleAlertsTimeout)
+				defer cancel()
+				resolveStaleThresholdRuleAlerts(sweepCtx, p.Alerts, global, p.Logger)
+				return nil
+			},
+		})
+	}
 	if !checkerCfg.Enabled {
 		logInfo(p.Logger, "eventscheck globally disabled; no alert services constructed")
 		return
 	}
 
-	newEventsCheckWorkers(checkerCfg, p.Keycloak, p.Keycloak, eventsCheckAlertStore{repo: p.Alerts},
+	newEventsCheckWorkers(checkerCfg, p.Config.Keycloak.Global.ThresholdRules, p.Keycloak, p.Keycloak, eventsCheckAlertStore{repo: p.Alerts},
 		p.Notifier, p.Silences, p.Logger).hook(p.Lifecycle, p.Tenants)
 }
 
-// eventsCheckReader is what the event checks read: event counts by type, and
-// the logins the AMFA plugin handled without the engine's decision.
+// eventsCheckReader is what the event checks read: event counts by type, the
+// logins the AMFA plugin handled without the engine's decision, and the
+// grouped counts the threshold rules ask for.
 type eventsCheckReader interface {
 	eventscheck.KeycloakEventReader
 	eventscheck.AMFAFallbackCounter
+	eventscheck.EventGroupCounter
 }
 
 // newEventsCheckWorkers runs one event checker service per enabled tenant,
-// with the checks the configuration enables.
+// with the checks the configuration enables and the threshold rules that
+// apply to the tenant.
 func newEventsCheckWorkers(
 	checkerCfg config.EventCheckerConfig,
+	rules []config.ThresholdRuleConfig,
 	events eventsCheckReader,
 	realms realmLister,
 	alertStore eventscheck.AlertStore,
@@ -135,12 +155,16 @@ func newEventsCheckWorkers(
 		// tenant cache, and before the HTTP server serves.
 		loadTenants: true,
 		log:         log,
-		alertTypes:  checkTypes(buildEventsChecks("", nil, events, checkerCfg, adaptedLog)),
+		// Every rule's type, not only the rules some tenant runs: a disabled
+		// tenant's alerts are resolved by these types.
+		alertTypes: append(checkTypes(buildEventsChecks("", nil, events, checkerCfg, adaptedLog)),
+			thresholdRuleCheckTypes(rules)...),
 		alertStore:  alertStore,
 		resolutions: notifier,
 		build: func(tenantID string) (eventscheck.Service, bool) {
 			realmsFn := eventscheck.RealmsFunc(tenantRealmsFunc(realms, tenantID))
 			checks := buildEventsChecks(tenantID, realmsFn, events, checkerCfg, adaptedLog)
+			checks = append(checks, buildThresholdRuleChecks(tenantID, realmsFn, events, rules, alertStore, silencer, adaptedLog, checkerCfg.ResolveAfter)...)
 			if len(checks) == 0 {
 				return nil, false
 			}

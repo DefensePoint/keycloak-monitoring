@@ -390,6 +390,7 @@ var globalOnlyTenantKeys = []string{
 	"event_checker",
 	"event_monitor",
 	"infinispan_enabled",
+	"threshold_rules",
 	"version_checker",
 }
 

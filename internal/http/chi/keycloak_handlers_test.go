@@ -51,6 +51,10 @@ func (*stubKeycloakService) CountAMFAFallbackLogins(context.Context, string, str
 	return keycloak.AMFAFallbackCounts{}, nil
 }
 
+func (*stubKeycloakService) CountEventGroups(context.Context, keycloak.EventGroupQuery) ([]keycloak.EventGroup, error) {
+	return nil, nil
+}
+
 func (s *stubKeycloakService) CountEventsByType(context.Context, string, string, string, time.Time, time.Time) (int64, error) {
 	return 0, nil
 }
@@ -199,6 +203,10 @@ func (s *stubKeycloakEventRepo) CountEvents(context.Context, string) (int64, err
 
 func (*stubKeycloakEventRepo) CountAMFAFallbackLogins(context.Context, string, string, time.Time, time.Time) (keycloak.AMFAFallbackCounts, error) {
 	return keycloak.AMFAFallbackCounts{}, nil
+}
+
+func (*stubKeycloakEventRepo) CountEventGroups(context.Context, keycloak.EventGroupQuery) ([]keycloak.EventGroup, error) {
+	return nil, nil
 }
 
 func (s *stubKeycloakEventRepo) CountEventsByType(context.Context, string, string, string, time.Time, time.Time) (int64, error) {
