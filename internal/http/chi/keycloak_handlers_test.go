@@ -170,6 +170,10 @@ func (r *stubKeycloakEventRepo) IDlessEventTimes(context.Context, string, time.T
 	return time.Time{}, time.Time{}, nil
 }
 
+func (r *stubKeycloakEventRepo) HasRealmEvents(context.Context, string, string) (bool, error) {
+	return true, nil
+}
+
 func (s *stubKeycloakEventRepo) GetEvents(context.Context, string, int, int) ([]*domain.KeycloakEvent, error) {
 	return nil, nil
 }

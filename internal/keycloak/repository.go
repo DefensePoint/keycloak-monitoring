@@ -23,6 +23,9 @@ type EventReader interface {
 	StoredEventIDs(ctx context.Context, tenantID string, ids []string, from, to time.Time) (map[string]bool, error)
 	// IDlessEventTimes: see MonitorEventRepository.
 	IDlessEventTimes(ctx context.Context, tenantID string, since time.Time) (legacy, hashed time.Time, err error)
+	// HasRealmEvents reports whether the tenant has any event stored for the
+	// realm. A realm with none is being collected for the first time.
+	HasRealmEvents(ctx context.Context, tenantID, realmName string) (bool, error)
 }
 
 // EventWriter provides write operations for events.

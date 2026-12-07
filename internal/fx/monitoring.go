@@ -77,12 +77,12 @@ func provideSilenceManager(cfg *config.AppConfig, log *logger.Logger) alerts.Sil
 // Implements both tenant.EventAlertConverter and keycloak.EventAlertConverter.
 //
 // Key behaviors:
-// - Filters events by severity (ERROR, UPDATE, DELETE generate alerts), or by
-//   the event_monitor block's event type list when it has one
-// - Raises nothing when the event_monitor block turns the monitor off
-// - Uses deterministic AlertID for deduplication (same event type+realm+client = same alert)
-// - Checks silence rules before creating alerts
-// - Sends notifications for new alerts
+//   - Filters events by severity (ERROR, UPDATE, DELETE generate alerts), or by
+//     the event_monitor block's event type list when it has one
+//   - Raises nothing when the event_monitor block turns the monitor off
+//   - Uses deterministic AlertID for deduplication (same event type+realm+client = same alert)
+//   - Checks silence rules before creating alerts
+//   - Sends notifications for new alerts
 type eventAlertConverterImpl struct {
 	alertRepo      alerts.Repository
 	notifier       alertNotifier
