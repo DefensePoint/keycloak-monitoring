@@ -247,18 +247,24 @@ func (KeycloakTenant) TableName() string {
 
 // KeycloakEvent represents a Keycloak event (login, logout, registration, etc.)
 // This is a time-series table (hypertable) optimized for TimescaleDB
+//
+// idx_keycloak_events_count, on tenant, realm name, event type and time, is
+// for the event checks and threshold rules, which count a realm's events of
+// some types inside a time window on every poll. Without it PostgreSQL
+// combined the single-column indexes, two of which cover every event of the
+// realm or the type, not just the window.
 type KeycloakEvent struct {
 	// Tenant dimension - identifies which Keycloak instance this event belongs to
-	TenantID string `gorm:"primaryKey;not null;size:100;index:idx_keycloak_events_tenant"`
+	TenantID string `gorm:"primaryKey;not null;size:100;index:idx_keycloak_events_tenant;index:idx_keycloak_events_count,priority:1"`
 	// Time dimension - PRIMARY for TimescaleDB hypertable
-	Time time.Time `gorm:"primaryKey;not null;index:idx_keycloak_events_time,priority:1"` // TimescaleDB time column
+	Time time.Time `gorm:"primaryKey;not null;index:idx_keycloak_events_time,priority:1;index:idx_keycloak_events_count,priority:4"` // TimescaleDB time column
 
 	// Event identification (composite primary key with Time)
 	EventID string `gorm:"primaryKey;not null;size:255"` // Keycloak event ID
 
 	// Realm and client (high cardinality dimensions)
 	RealmID   string `gorm:"not null;index:idx_keycloak_events_realm"`
-	RealmName string `gorm:"index:idx_keycloak_events_realm_name"`
+	RealmName string `gorm:"index:idx_keycloak_events_realm_name;index:idx_keycloak_events_count,priority:2"`
 	ClientID  string `gorm:"index:idx_keycloak_events_client"`
 
 	// Session tracking
@@ -268,8 +274,8 @@ type KeycloakEvent struct {
 	IPAddress string `gorm:"index:idx_keycloak_events_ip"`
 
 	// Event classification
-	EventType  string `gorm:"not null;index:idx_keycloak_events_type"` // LOGIN, LOGOUT, REGISTER, CODE_TO_TOKEN, etc.
-	EventError string `gorm:"index:idx_keycloak_events_error"`         // Error type if event failed
+	EventType  string `gorm:"not null;index:idx_keycloak_events_type;index:idx_keycloak_events_count,priority:3"` // LOGIN, LOGOUT, REGISTER, CODE_TO_TOKEN, etc.
+	EventError string `gorm:"index:idx_keycloak_events_error"`                                                    // Error type if event failed
 
 	// User information
 	UserID   string `gorm:"index:idx_keycloak_events_user"`

@@ -124,6 +124,20 @@ func (r *Repository) ListOpenByCheck(ctx context.Context, tenantID, checkType st
 	return convertAlertList(dbAlerts), nil
 }
 
+// ListOpenByCheckPrefix implements alerts.Repository. The prefix is compared
+// as text, so a % or _ in it is not a wildcard.
+func (r *Repository) ListOpenByCheckPrefix(ctx context.Context, prefix string) ([]*domain.Alert, error) {
+	var dbAlerts []*database.ConfigurationAlert
+	if err := r.db.WithContext(ctx).
+		Where("left(check_type, ?) = ? AND status IN ?", len([]rune(prefix)), prefix,
+			[]string{string(domain.AlertStatusActive), string(domain.AlertStatusAcknowled)}).
+		Order("id ASC").
+		Find(&dbAlerts).Error; err != nil {
+		return nil, fmt.Errorf("failed to list open alerts for checks starting with %s: %w", prefix, err)
+	}
+	return convertAlertList(dbAlerts), nil
+}
+
 // LatestFirstDetected implements alerts.Repository. Unscoped, so a deleted
 // alert still marks its event as handled.
 func (r *Repository) LatestFirstDetected(ctx context.Context, tenantID, checkType, realmName string) (time.Time, bool, error) {

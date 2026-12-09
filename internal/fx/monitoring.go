@@ -77,15 +77,20 @@ func provideSilenceManager(cfg *config.AppConfig, log *logger.Logger) alerts.Sil
 // Implements both tenant.EventAlertConverter and keycloak.EventAlertConverter.
 //
 // Key behaviors:
-// - Filters events by severity (ERROR, UPDATE, DELETE generate alerts)
-// - Uses deterministic AlertID for deduplication (same event type+realm+client = same alert)
-// - Checks silence rules before creating alerts
-// - Sends notifications for new alerts
+//   - Filters events by severity (ERROR, UPDATE, DELETE generate alerts), or by
+//     the event_monitor block's event type list when it has one
+//   - Raises nothing when the event_monitor block turns the monitor off
+//   - Uses deterministic AlertID for deduplication (same event type+realm+client = same alert)
+//   - Checks silence rules before creating alerts
+//   - Sends notifications for new alerts
 type eventAlertConverterImpl struct {
 	alertRepo      alerts.Repository
 	notifier       alertNotifier
 	silenceManager alerts.SilenceManager
 	log            *logger.Logger
+	// monitorCfg is keycloak.global.event_monitor: whether single events
+	// alert at all, and on which event types.
+	monitorCfg config.EventMonitorConfig
 }
 
 type alertNotifier interface {
@@ -93,6 +98,7 @@ type alertNotifier interface {
 }
 
 func provideEventAlertConverter(
+	cfg *config.AppConfig,
 	db *database.Client,
 	notifier notifications.Service,
 	silenceManager alerts.SilenceManager,
@@ -103,6 +109,7 @@ func provideEventAlertConverter(
 		notifier:       notifier,
 		silenceManager: silenceManager,
 		log:            log.WithComponent("event_alert_converter"),
+		monitorCfg:     cfg.Keycloak.Global.EventMonitor,
 	}
 }
 
@@ -111,8 +118,22 @@ func provideEventAlertConverter(
 // Uses deterministic AlertID for deduplication - same event type/realm/client = same alert,
 // with every unknown client folded into one (see generateAlertID).
 func (c *eventAlertConverterImpl) ConvertEvent(ctx context.Context, event *domain.KeycloakEvent) error {
+	if !c.monitorCfg.IsEnabled() {
+		return nil
+	}
+
 	// Determine severity - skip if not alertable
 	severity := c.mapEventTypeToSeverity(event.EventType)
+	if len(c.monitorCfg.EventTypes) > 0 {
+		// The configured list takes the place of the ERROR, UPDATE and DELETE
+		// match: only a listed type alerts, whatever its name.
+		if !c.monitorCfg.Listed(event.EventType) {
+			return nil
+		}
+		if severity == "" {
+			severity = domain.AlertSeverityWarning
+		}
+	}
 	if severity == "" {
 		// Not an alertable event (info level like LOGIN, LOGOUT)
 		return nil

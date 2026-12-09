@@ -85,6 +85,13 @@ type realmEventCursor struct {
 	// day so far while new events are fetched from now.
 	backfilling bool
 
+	// quietBefore, when set, is when this cursor started on a realm that had
+	// no events stored: the realm's first collection. Events from before it
+	// are stored like any other but are not handed to the event monitor,
+	// which would raise an alert for each event type and client of a day
+	// that passed before anyone was watching.
+	quietBefore time.Time
+
 	// covered records which event times each fetch read, to tell how late an
 	// event first seen now became visible.
 	covered []coverage

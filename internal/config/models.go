@@ -370,6 +370,8 @@ type KeycloakInstanceConfig struct {
 	Connection        KeycloakConnectionConfig `mapstructure:"connection"`         // Connection settings
 	ConfigChecker     ConfigCheckerConfig      `mapstructure:"config_checker"`     // Configuration checker settings
 	EventChecker      EventCheckerConfig       `mapstructure:"event_checker"`      // Event checker settings
+	EventMonitor      EventMonitorConfig       `mapstructure:"event_monitor"`      // Per-event monitor switch and event type list
+	ThresholdRules    []ThresholdRuleConfig    `mapstructure:"threshold_rules"`    // Configurable threshold rules, run by the event checker
 	VersionChecker    VersionCheckerConfig     `mapstructure:"version_checker"`    // Version checker settings
 	AmfaChecker       AmfaCheckerConfig        `mapstructure:"amfa_checker"`       // AMFA risk-alert checker settings
 	AmfaMirror        AmfaMirrorConfig         `mapstructure:"amfa_mirror"`        // AMFA events mirror (unified Events list)
