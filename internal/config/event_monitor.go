@@ -87,3 +87,31 @@ func MatchPattern(pattern, value string) bool {
 	}
 	return true
 }
+
+// PatternsOverlap reports whether some value matches both patterns, each in
+// the grammar of MatchPattern. A name is a pattern that matches itself.
+func PatternsOverlap(a, b string) bool {
+	// reach[j] says whether a[i:] and b[j:] have a value in common, for the
+	// row i being filled, from the ends of both patterns backwards.
+	reach := make([]bool, len(b)+1)
+	next := make([]bool, len(b)+1)
+	for i := len(a); i >= 0; i-- {
+		for j := len(b); j >= 0; j-- {
+			switch {
+			case i == len(a) && j == len(b):
+				reach[j] = true
+			case i < len(a) && a[i] == '*':
+				// a's * matches nothing, or takes one more piece of b.
+				reach[j] = next[j] || (j < len(b) && reach[j+1])
+			case j < len(b) && b[j] == '*':
+				reach[j] = reach[j+1] || (i < len(a) && next[j])
+			case i < len(a) && j < len(b) && a[i] == b[j]:
+				reach[j] = next[j+1]
+			default:
+				reach[j] = false
+			}
+		}
+		reach, next = next, reach
+	}
+	return next[0]
+}
