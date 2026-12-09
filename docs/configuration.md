@@ -248,7 +248,7 @@ keycloak:
       # Another instance
 ```
 
-A tenant's `config:` block takes the same keys as `keycloak.global`. Settings it leaves out keep the global value, and a list in it replaces the global list. These apply per tenant: `default_realm`, `realms`, `polling`, `events`, `connection` and `infinispan_port`. These are only read from `keycloak.global`: `config_checker`, `event_checker`, `amfa_checker`, `amfa_mirror`, `amfa_authenticator_ids`, `version_checker`, `infinispan_enabled` and `connection.allow_private_ranges`. Setting one of them for a tenant logs a warning at startup and has no effect. A value of the wrong type, such as `events_interval: soon`, stops startup; an unknown key is logged as a warning when the tenant's monitor starts.
+A tenant's `config:` block takes the same keys as `keycloak.global`. Settings it leaves out keep the global value, and a list in it replaces the global list. These apply per tenant: `default_realm`, `realms`, `polling`, `events`, `connection` and `infinispan_port`. These are only read from `keycloak.global`: `config_checker`, `event_checker`, `event_monitor`, `threshold_rules`, `amfa_checker`, `amfa_mirror`, `amfa_authenticator_ids`, `version_checker`, `infinispan_enabled` and `connection.allow_private_ranges`. Setting one of them for a tenant logs a warning at startup and has no effect. A value of the wrong type, such as `events_interval: soon`, stops startup; an unknown key is logged as a warning when the tenant's monitor starts.
 
 **Complete Multi-Tenant Example:**
 
@@ -674,6 +674,121 @@ You can also add and manage tenants through the web interface:
 - Note: If another tenant is already set as default, you'll receive an error. Uncheck the default option on the current default tenant first.
 
 Tenants created via the UI are stored in the database and override any tenants defined in `config.yaml` with the same ID.
+
+#### Event Monitor
+
+The event monitor raises an alert from a single Keycloak event as it is collected: one alert per event type, realm and client, with no threshold. `keycloak.global.event_monitor` says whether it runs and on which event types.
+
+```yaml
+keycloak:
+  global:
+    event_monitor:
+      enabled: true
+      event_types: ["DELETE_ACCOUNT", "REMOVE_TOTP", "REMOVE_CREDENTIAL"]
+```
+
+| Setting | Default | Effect |
+|---|---|---|
+| `enabled` | `true` | `false` stops every per-event alert. Events are still collected and stored. |
+| `event_types` | empty | When not empty, only these event types alert, in place of the built-in match. Exact names or patterns in which `*` stands for any run of characters, such as `*_DELETE`. Names are matched without regard to case. `?`, `[`, `]` and `\` are not allowed and stop startup. |
+
+With the block left out, or with `event_types` empty, the monitor alerts on every event whose type contains `ERROR`, `UPDATE` or `DELETE`. On a busy realm that is an alert and a notification for each such event type and client, including ordinary user actions such as `UPDATE_PASSWORD`, and again each time one recurs after its alert was resolved. `config.yaml.example` therefore lists a few rare event types; for errors that matter in numbers, use the event checker's thresholds.
+
+A listed event type that the built-in match would not alert on, such as `LOGIN`, alerts with severity `warning`. Listed error, update and delete types keep their usual severity.
+
+Changing the list or turning the monitor off does not close alerts that are already open. Resolve them on the Alerts page.
+
+**First collection of a realm.** When a realm has no events stored, its first collection reads back over the lookback window. Those earlier events are stored and shown on the Events page, but they do not raise event monitor alerts: only events from that moment on do. This holds with or without the `event_monitor` block, for a new tenant and for a realm added to an existing one. A realm that already has events stored, as after a restart or an outage, alerts on everything it collects.
+
+The block is only read from `keycloak.global`.
+
+#### Threshold Rules
+
+`keycloak.global.threshold_rules` is a list of your own threshold checks on Keycloak events. Each rule alerts when the events it selects reach a count within a time window. The rules run in the event checker, so they need `event_checker.enabled: true` and are evaluated every `event_checker.poll_interval`; with the event checker off, startup logs a warning and no rule runs.
+
+```yaml
+keycloak:
+  global:
+    event_checker:
+      enabled: true
+    threshold_rules:
+      - id: login-bad-credentials
+        event_type: LOGIN_ERROR
+        error: ["invalid_user_credentials", "user_not_found"]
+        threshold: 11          # more than 10
+        window: 15m
+      - id: login-one-account-many-ips
+        event_type: LOGIN_ERROR
+        group_by: [user]
+        count: distinct_ips
+        threshold: 4
+        window: 1h
+      - id: client-secret-rejected
+        event_type: CLIENT_LOGIN_ERROR
+        error: ["invalid_client_credentials"]
+        group_by: [client]
+        threshold: 3
+        window: 15m
+        severity: critical
+      - id: idp-errors
+        event_type: "IDENTITY_PROVIDER_*_ERROR"
+        error_not: ["cookie_not_found"]
+        threshold: 6
+        window: 15m
+```
+
+| Setting | Default | Effect |
+|---|---|---|
+| `id` | required | Names the rule in its alerts and in silences. 1 to 63 lower-case letters, digits or hyphens. Must be unique. |
+| `event_type` | required | The event types to count: one name or a list. `*` stands for any run of characters. Names are matched without regard to case. |
+| `error` | none | Count only events with one of these errors. `*` allowed; otherwise exact. |
+| `error_not` | none | Leave out events with one of these errors. An event with no error is kept. |
+| `client_id` | none | Count only events of this client, or of these clients. Exact. |
+| `user_exists` | `false` | `true` counts only events Keycloak tied to an existing user. |
+| `group_by` | none | Count separately, within each realm, per `client`, `user` or `ip`, or a combination. Without it the rule counts the realm as a whole. |
+| `count` | `events` | What is counted: `events`, `distinct_ips` (different source addresses) or `distinct_users` (different usernames). |
+| `threshold` | required | The rule alerts when the count is at or above this. "More than 10" is `11`. |
+| `window` | required | How far back the count reaches, such as `15m` or `1h`. |
+| `severity` | `warning` | `info`, `warning` or `critical`. |
+| `max_open_alerts` | `10` | The most alerts the rule keeps open at once for a tenant. See below. |
+| `tenants` | all | Tenant IDs the rule runs for. |
+| `realms` | all | Realms the rule runs for. |
+| `title` | `<id>: threshold reached` | The alert's title. |
+
+A rule that does not validate stops startup, with a message naming the rule. In `event_type`, `error` and `error_not` only `*` is a wildcard; `?`, `[`, `]` and `\` are not allowed.
+
+**Counting.** Rules count the events KMT has stored, per realm, so a realm must save events in Keycloak for a rule to see them. The `error` values are the ones Keycloak records on the event, as shown in the event's details on the Events page, such as `invalid_user_credentials`, `user_not_found` and `invalid_client_credentials`.
+
+**Grouping.** `user` is the username that was attempted, compared without regard to case, so a rule grouped by user also covers usernames that do not exist. Events with no value for a grouped field are left out of that rule. When grouping by `client`, requests naming a client the realm does not have are counted together as `(unknown client)`: Keycloak records whatever name was sent, and each made-up name would otherwise be a group. `count: distinct_ips` cannot be combined with `group_by: [ip]`, nor `distinct_users` with `group_by: [user]`.
+
+**Alerts.** A rule raises one alert per realm, or per group within a realm, with the check type `threshold_rule:<id>`. Like the built-in event checks, the alert is notified once, again each hour while it stays active and unacknowledged, resolves with a notice once its count has stayed below the threshold for `event_checker.resolve_after`, and is a new occurrence if the count returns after that.
+
+**Cap on open alerts.** A grouped rule can have any number of groups over its threshold at once: a password spray touches many accounts and addresses. `max_open_alerts` limits the rule's open alerts per tenant. Groups that already have an open alert keep it; free places go to the groups with the highest counts; the rest are reported in one summary alert per realm, "N more groups over threshold", which names the largest of them and resolves when no group is left over. A group waiting in the summary gets its own alert when a place frees up. Silenced groups take no place and are not counted in the summary, and neither does a group whose alert was marked ignored, or resolved by hand while it was still over the threshold, take a place. When a realm has 1000 or more groups over the threshold the summary says "or more", and the rule's alerts in that realm are kept open until the count can be read in full again.
+
+**With the built-in checks and the event monitor.** A rule does not turn anything else off. If a rule counts an event type that an enabled built-in check also counts (`login_error`, `client_error`, `code_to_token`, `idp_error`, `common_errors`), both alert, and startup logs a warning naming the two; turn off the built-in check the rule replaces. The same warning is logged when the [event monitor](#event-monitor) alerts one by one on an event type a rule counts. Startup also warns about a `window` shorter than `event_checker.poll_interval`, which can miss events between two polls, and one longer than the 90 days events are kept.
+
+**Misspelled keys.** A key a rule does not have, such as `realm` for `realms` or `group-by` for `group_by`, stops startup with an error naming the rule and the key. Dropped without a word, it would leave the rule running wider than written. The `event_monitor` block is checked the same way.
+
+**Realms that go away.** When a realm is deleted in Keycloak, or is no longer monitored, the rule alerts open in it resolve like any alert whose count dropped, after `event_checker.resolve_after`, and stop counting towards `max_open_alerts`.
+
+**Misspelled tenants and realms.** `tenants` and `realms` are matched exactly, including case. An entry of `tenants` that names no enabled tenant is logged as a warning shortly after the event checker starts, and again after tenants change, once the tenants have stayed unchanged for 30 seconds. An entry of `realms` that the tenant does not have is logged as a warning the first time the rule runs with the tenant's realms known, once per rule, tenant and realm. A rule for several tenants whose realms differ gets that warning for each tenant without the realm; give such a rule a `tenants` list to stop it.
+
+**Silencing.** Every rule alert carries its rule id, so any rule can be silenced with a field match:
+
+```yaml
+alert_silences:
+  - id: quiet-idp-errors
+    enabled: true
+    matchers:
+      field_matches:
+        rule_id: "idp-errors"
+```
+
+A rule on a single event type with no wildcard is also matched by `alert_type` with that event type, like the built-in checks. Grouped rules can be narrowed with the `client_id` and `username` matchers, and `field_matches: { ip_address: ... }`.
+
+**Changing rules.** At startup, open alerts of a rule that was removed, or for a tenant or realm a rule's `tenants` or `realms` no longer includes, are resolved without a notification. With the event checker turned off, every open rule alert is resolved that way. Renaming a rule's `id` is removing one rule and adding another.
+
+The list is only read from `keycloak.global`.
 
 #### Initial Realm Selection
 

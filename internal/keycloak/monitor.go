@@ -255,6 +255,7 @@ func (m *Monitor) collectEvents(ctx context.Context) {
 		cursor, ok := m.eventCursors[realmName]
 		if !ok {
 			cursor = newRealmEventCursor(floor, now)
+			cursor.quietBefore = m.firstCollectionAt(ctx, realmName, now)
 			m.eventCursors[realmName] = cursor
 		}
 
@@ -289,6 +290,29 @@ func (m *Monitor) collectEvents(ctx context.Context) {
 		cursor.prune(lateCommitWindow, now)
 		m.reportEventFetch(realmName, cursor, report, lateCommitWindow, now)
 	}
+}
+
+// firstCollectionAt returns now when the realm has no events stored, which
+// makes this its first collection, and the zero time otherwise. A realm that
+// has events stored is one the monitor is returning to, after a restart or an
+// outage, and what happened meanwhile must still alert. So must everything
+// when the lookup fails: not knowing is no reason to stay quiet.
+func (m *Monitor) firstCollectionAt(ctx context.Context, realmName string, now time.Time) time.Time {
+	stored, err := m.eventRepo.HasRealmEvents(ctx, m.tenantID, realmName)
+	if err != nil {
+		m.logger.Warn("Could not tell whether the realm has events stored; its backfilled events will raise event monitor alerts",
+			logger.Str("tenant_id", m.tenantID),
+			logger.Str("realm", realmName),
+			logger.Err(err))
+		return time.Time{}
+	}
+	if stored {
+		return time.Time{}
+	}
+	m.logger.Info("Collecting the realm's events for the first time; events from before now are stored without raising event monitor alerts",
+		logger.Str("tenant_id", m.tenantID),
+		logger.Str("realm", realmName))
+	return now
 }
 
 // lateCommitWindow is the tenant's Keycloak transaction timeout: how long
@@ -742,7 +766,15 @@ func (m *Monitor) processEvents(ctx context.Context, realmName string, events []
 	// Convert events to alerts
 	failedAt := make(map[int]bool)
 	if m.eventAlertConverter != nil {
+		var quietBefore time.Time
+		if cursor := m.eventCursors[realmName]; cursor != nil {
+			quietBefore = cursor.quietBefore
+		}
 		for i, kcEvent := range keycloakEvents {
+			if kcEvent.Time.Before(quietBefore) {
+				// From before the realm's first collection: stored, not alerted.
+				continue
+			}
 			if err := m.eventAlertConverter.ConvertEvent(ctx, kcEvent); err != nil {
 				failedAt[i] = true
 				m.logger.Error("Failed to convert event to alert",

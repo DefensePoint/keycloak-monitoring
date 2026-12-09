@@ -388,7 +388,9 @@ var globalOnlyTenantKeys = []string{
 	"config_checker",
 	"connection.allow_private_ranges",
 	"event_checker",
+	"event_monitor",
 	"infinispan_enabled",
+	"threshold_rules",
 	"version_checker",
 }
 

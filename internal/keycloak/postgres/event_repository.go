@@ -182,6 +182,17 @@ func (r *EventRepository) IDlessEventTimes(ctx context.Context, tenantID string,
 	return legacy, hashed, nil
 }
 
+// HasRealmEvents reports whether the tenant has any event stored for the realm.
+func (r *EventRepository) HasRealmEvents(ctx context.Context, tenantID, realmName string) (bool, error) {
+	var found []string
+	if err := r.db.WithContext(ctx).Model(&database.KeycloakEvent{}).
+		Where("tenant_id = ? AND realm_name = ?", tenantID, realmName).
+		Limit(1).Pluck("event_id", &found).Error; err != nil {
+		return false, fmt.Errorf("failed to look up whether the realm has stored events: %w", err)
+	}
+	return len(found) > 0, nil
+}
+
 // CountEventsByType counts events by type within a time range.
 func (r *EventRepository) CountEventsByType(ctx context.Context, tenantID, realmName, eventType string, from, to time.Time) (int64, error) {
 	var count int64

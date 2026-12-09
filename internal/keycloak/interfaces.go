@@ -41,6 +41,9 @@ type MonitorEventRepository interface {
 	// after since stored under an id the poller made, as for Keycloak before
 	// 26.2 which returns none: a legacy one and a hashed one, zero if none.
 	IDlessEventTimes(ctx context.Context, tenantID string, since time.Time) (legacy, hashed time.Time, err error)
+	// HasRealmEvents reports whether the tenant has any event stored for the
+	// realm. A realm with none is being collected for the first time.
+	HasRealmEvents(ctx context.Context, tenantID, realmName string) (bool, error)
 }
 
 // MonitorMetricsRepository defines the minimal interface for metrics persistence used by Monitor.

@@ -35,6 +35,12 @@ type Reader interface {
 	// condition has cleared.
 	ListOpenByCheck(ctx context.Context, tenantID, checkType string) ([]*domain.Alert, error)
 
+	// ListOpenByCheckPrefix returns the open alerts, active or acknowledged,
+	// of every tenant whose check type starts with prefix. The threshold
+	// rules' check types share a prefix and end in the rule's id, so this
+	// finds the alerts of rules that are no longer configured.
+	ListOpenByCheckPrefix(ctx context.Context, prefix string) ([]*domain.Alert, error)
+
 	// LatestFirstDetected returns when the newest alert raised by checkType in
 	// realmName was first detected, counting deleted alerts. ok is false when
 	// there is none.

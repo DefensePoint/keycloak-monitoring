@@ -31,6 +31,7 @@ type Service interface {
 	CountEvents(ctx context.Context, tenantID string) (int64, error)
 	CountEventsByType(ctx context.Context, tenantID, realmName, eventType string, from, to time.Time) (int64, error)
 	CountAMFAFallbackLogins(ctx context.Context, tenantID, realmName string, from, to time.Time) (AMFAFallbackCounts, error)
+	CountEventGroups(ctx context.Context, q EventGroupQuery) ([]EventGroup, error)
 	GetEventStats(ctx context.Context, tenantID, realmName string, from, to time.Time) (*EventStats, error)
 
 	// Metrics
@@ -221,6 +222,11 @@ func (s *service) CountEvents(ctx context.Context, tenantID string) (int64, erro
 // without the engine's decision.
 func (s *service) CountAMFAFallbackLogins(ctx context.Context, tenantID, realmName string, from, to time.Time) (AMFAFallbackCounts, error) {
 	return s.eventRepo.CountAMFAFallbackLogins(ctx, tenantID, realmName, from, to)
+}
+
+// CountEventGroups counts the stored events q selects, per group.
+func (s *service) CountEventGroups(ctx context.Context, q EventGroupQuery) ([]EventGroup, error) {
+	return s.eventRepo.CountEventGroups(ctx, q)
 }
 
 // CountEventsByType returns the count of events by type for a realm.

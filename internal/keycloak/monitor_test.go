@@ -305,6 +305,7 @@ type mockEventRepository struct {
 	CountEventsByTypeFunc func(ctx context.Context, tenantID, realmName, eventType string, from, to time.Time) (int64, error)
 	StoredEventIDsFunc    func(ctx context.Context, tenantID string, ids []string, from, to time.Time) (map[string]bool, error)
 	IDlessFunc            func(ctx context.Context, tenantID string, since time.Time) (legacy, hashed time.Time, err error)
+	HasRealmEventsFunc    func(ctx context.Context, tenantID, realmName string) (bool, error)
 
 	savedEvents []*domain.KeycloakEvent
 	calls       map[string]int
@@ -350,6 +351,15 @@ func (m *mockEventRepository) StoredEventIDs(ctx context.Context, tenantID strin
 		return m.StoredEventIDsFunc(ctx, tenantID, ids, from, to)
 	}
 	return map[string]bool{}, nil
+}
+
+// HasRealmEvents answers true unless a test says otherwise: a realm that has
+// been collected before, so its events alert whatever their time.
+func (m *mockEventRepository) HasRealmEvents(ctx context.Context, tenantID, realmName string) (bool, error) {
+	if m.HasRealmEventsFunc != nil {
+		return m.HasRealmEventsFunc(ctx, tenantID, realmName)
+	}
+	return true, nil
 }
 
 func (m *mockEventRepository) IDlessEventTimes(ctx context.Context, tenantID string, since time.Time) (legacy, hashed time.Time, err error) {
