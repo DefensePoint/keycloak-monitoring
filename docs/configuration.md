@@ -767,6 +767,8 @@ A rule that does not validate stops startup, with a message naming the rule. In 
 
 **With the built-in checks and the event monitor.** A rule does not turn anything else off. If a rule counts an event type that an enabled built-in check also counts (`login_error`, `client_error`, `code_to_token`, `idp_error`, `common_errors`), both alert, and startup logs a warning naming the two; turn off the built-in check the rule replaces. The same warning is logged when the [event monitor](#event-monitor) alerts one by one on an event type a rule counts. Startup also warns about a `window` shorter than `event_checker.poll_interval`, which can miss events between two polls, and one longer than the 90 days events are kept.
 
+**Misspelled tenants and realms.** `tenants` and `realms` are matched exactly, including case. An entry of `tenants` that names no enabled tenant is logged as a warning shortly after the event checker starts, and again after tenants change, once the tenants have stayed unchanged for 30 seconds. An entry of `realms` that the tenant does not have is logged as a warning the first time the rule runs with the tenant's realms known, once per rule, tenant and realm. A rule for several tenants whose realms differ gets that warning for each tenant without the realm; give such a rule a `tenants` list to stop it.
+
 **Silencing.** Every rule alert carries its rule id, so any rule can be silenced with a field match:
 
 ```yaml

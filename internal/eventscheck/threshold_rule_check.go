@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	alertspkg "github.com/DefensePoint/keycloak-monitoring/internal/alerts"
@@ -66,6 +68,11 @@ type ThresholdRuleCheck struct {
 	// alert's condition must have gone undetected for its return to count as
 	// a new occurrence.
 	resolveAfter time.Duration
+
+	// warnedRealms holds the entries of the rule's realms list already
+	// reported as realms the tenant does not have.
+	warnedMu     sync.Mutex
+	warnedRealms map[string]bool
 }
 
 // NewThresholdRuleCheck creates the check for rule, which must have been
@@ -126,6 +133,7 @@ func (c *ThresholdRuleCheck) Evaluate(ctx context.Context) (clearing.Evaluation,
 	if err != nil {
 		return clearing.Evaluation{}, fmt.Errorf("list realms: %w", err)
 	}
+	c.warnAboutUnknownRealms(realms)
 
 	// Which groups hold one of the rule's slots. Without this the cap cannot
 	// be applied, and guessing would open or drop alerts at random.
@@ -232,6 +240,33 @@ func (c *ThresholdRuleCheck) Evaluate(ctx context.Context) (clearing.Evaluation,
 	}
 
 	return ev, nil
+}
+
+// warnAboutUnknownRealms warns about entries of the rule's realms list that
+// are not among the tenant's realms: a typo, or a realm KMT does not monitor
+// here. The rule counts nothing for them, and nothing else says so. It warns
+// once per entry, and again if the realm appears for a while and then goes.
+// With no realms known yet, there is nothing to compare against.
+func (c *ThresholdRuleCheck) warnAboutUnknownRealms(known []string) {
+	if len(c.rule.Realms) == 0 || len(known) == 0 {
+		return
+	}
+	c.warnedMu.Lock()
+	defer c.warnedMu.Unlock()
+	if c.warnedRealms == nil {
+		c.warnedRealms = map[string]bool{}
+	}
+	for _, realm := range c.rule.Realms {
+		if slices.Contains(known, realm) {
+			delete(c.warnedRealms, realm)
+			continue
+		}
+		if !c.warnedRealms[realm] {
+			c.warnedRealms[realm] = true
+			c.logger.Warn("threshold rule names a realm the tenant does not have, so the rule counts nothing for it; realm names are matched exactly",
+				"rule", c.rule.ID, "realm", realm, "tenant_id", c.tenantID)
+		}
+	}
 }
 
 // opensAnAlert reports whether saving alert leaves it open, and so uses one of

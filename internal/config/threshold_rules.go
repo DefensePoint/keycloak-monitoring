@@ -121,10 +121,14 @@ func (r *ThresholdRuleConfig) normalize() error {
 		}
 		r.EventType[i] = strings.ToUpper(entry)
 	}
-	for name, list := range map[string][]string{"error": r.Error, "error_not": r.ErrorNot} {
-		for _, entry := range list {
+	// In a fixed order, so the same configuration gives the same error.
+	for _, field := range []struct {
+		name string
+		list []string
+	}{{"error", r.Error}, {"error_not", r.ErrorNot}} {
+		for _, entry := range field.list {
 			if err := ValidatePattern(entry); err != nil {
-				return fmt.Errorf("%s: %w", name, err)
+				return fmt.Errorf("%s: %w", field.name, err)
 			}
 		}
 	}

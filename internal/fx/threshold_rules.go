@@ -2,11 +2,13 @@ package fx
 
 import (
 	"fmt"
-	"strings"
+	"maps"
+	"sync"
 	"time"
 
 	"github.com/DefensePoint/keycloak-monitoring/internal/config"
 	"github.com/DefensePoint/keycloak-monitoring/internal/eventscheck"
+	"github.com/DefensePoint/keycloak-monitoring/internal/logger"
 )
 
 // storedEventRetention is how long Keycloak events are kept: the retention
@@ -86,35 +88,120 @@ func enabledBuiltInEventChecks(c config.EventCheckerChecks) []builtInEventCheck 
 }
 
 // eventMonitorAlertsOnRule reports whether the per-event monitor, as
-// configured, also raises alerts for events the rule counts.
+// configured, also raises alerts for events the rule counts. The rule's event
+// types and the monitor's list may both hold patterns, so the question is
+// whether some event type fits one of each.
 func eventMonitorAlertsOnRule(monitor config.EventMonitorConfig, rule config.ThresholdRuleConfig) bool {
 	if !monitor.IsEnabled() {
 		return false
 	}
-	if len(monitor.EventTypes) > 0 {
-		for _, listed := range monitor.EventTypes {
-			// Either may be a pattern; a listed name the rule selects, or a
-			// rule name the list selects, is an event both alert on.
-			if rule.MatchesEventType(listed) {
-				return true
-			}
-		}
-		for _, eventType := range rule.EventType {
-			if monitor.Listed(eventType) {
-				return true
-			}
-		}
-		return false
+	alertsOn := monitor.EventTypes
+	if len(alertsOn) == 0 {
+		// No list: the monitor alerts on types containing one of these words.
+		alertsOn = []string{"*ERROR*", "*UPDATE*", "*DELETE*"}
 	}
-	// No list: the monitor alerts on types containing ERROR, UPDATE or DELETE.
-	for _, eventType := range rule.EventType {
-		for _, word := range []string{"ERROR", "UPDATE", "DELETE"} {
-			if strings.Contains(eventType, word) {
+	for _, counted := range rule.EventType {
+		for _, alerted := range alertsOn {
+			if config.PatternsOverlap(counted, alerted) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// ruleTenant is one entry of a rule's tenants list.
+type ruleTenant struct {
+	rule   string
+	tenant string
+}
+
+// unmatchedRuleTenants warns about entries of a rule's tenants list that name
+// no tenant the event checker runs for: a typo, a different spelling, or a
+// disabled or deleted tenant. The rule does not run there, and nothing else
+// says so. It warns once per entry, once the tenants have settled, and again
+// if the entry matches a tenant for a while and then stops matching.
+type unmatchedRuleTenants struct {
+	rules []config.ThresholdRuleConfig
+	log   *logger.Logger
+	// settle is how long the tenants must have stayed unchanged before the
+	// entries are judged; zero means ruleTenantsSettle. warn replaces the
+	// log line, for tests.
+	settle time.Duration
+	warn   func(ruleTenant)
+
+	mu     sync.Mutex
+	warned map[ruleTenant]bool
+	// latest is the tenants as last reported, and timer the pending check.
+	latest map[string]bool
+	timer  *time.Timer
+}
+
+// newlyUnmatched returns the entries that match none of the running tenants
+// and have not been reported since they last matched one.
+func (u *unmatchedRuleTenants) newlyUnmatched(running map[string]bool) []ruleTenant {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.warned == nil {
+		u.warned = map[ruleTenant]bool{}
+	}
+	var out []ruleTenant
+	for _, rule := range u.rules {
+		for _, tenantID := range rule.Tenants {
+			entry := ruleTenant{rule: rule.ID, tenant: tenantID}
+			if running[tenantID] {
+				delete(u.warned, entry)
+				continue
+			}
+			if !u.warned[entry] {
+				u.warned[entry] = true
+				out = append(out, entry)
+			}
+		}
+	}
+	return out
+}
+
+// ruleTenantsSettle is how long the running tenants must have stayed
+// unchanged before a rule's tenants entries are judged against them.
+const ruleTenantsSettle = 30 * time.Second
+
+// report takes the tenants the checker now runs for and, once they have
+// stayed unchanged for the settle time, warns about the unmatched entries.
+// On a first start the checker starts with no tenant and each one is
+// announced as it is created from config.yaml, so judging at once would
+// report every tenant that had not arrived yet.
+func (u *unmatchedRuleTenants) report(running map[string]bool) {
+	settle := u.settle
+	if settle <= 0 {
+		settle = ruleTenantsSettle
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.latest = maps.Clone(running)
+	if u.timer != nil {
+		u.timer.Stop()
+	}
+	u.timer = time.AfterFunc(settle, u.judge)
+}
+
+// judge warns about the entries the settled tenants leave unmatched.
+func (u *unmatchedRuleTenants) judge() {
+	u.mu.Lock()
+	latest := u.latest
+	u.mu.Unlock()
+	for _, entry := range u.newlyUnmatched(latest) {
+		u.warnAbout(entry)
+	}
+}
+
+func (u *unmatchedRuleTenants) warnAbout(entry ruleTenant) {
+	if u.warn != nil {
+		u.warn(entry)
+		return
+	}
+	logWarn(u.log, "threshold rule names a tenant the event checker does not run for, so the rule does not run there; tenant IDs are matched exactly",
+		logger.Str("rule", entry.rule), logger.Str("tenant", entry.tenant))
 }
 
 // thresholdRuleWarnings returns what an operator should hear at startup about

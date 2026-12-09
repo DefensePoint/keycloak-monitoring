@@ -149,7 +149,7 @@ func newEventsCheckWorkers(
 		adaptedLog = &eventscheckLoggerAdapter{log: log}
 	}
 
-	return &tenantCheckWorkers[eventscheck.Service]{
+	w := &tenantCheckWorkers[eventscheck.Service]{
 		component: "eventscheck",
 		// The event checks start before the monitoring module loads the
 		// tenant cache, and before the HTTP server serves.
@@ -172,6 +172,13 @@ func newEventsCheckWorkers(
 				eventscheck.WithResolveAfter(checkerCfg.ResolveAfter), eventscheck.WithSilencer(silencer)), true
 		},
 	}
+	for _, rule := range rules {
+		if len(rule.Tenants) > 0 {
+			w.tenantsChanged = (&unmatchedRuleTenants{rules: rules, log: log}).report
+			break
+		}
+	}
+	return w
 }
 
 func buildEventsChecks(
