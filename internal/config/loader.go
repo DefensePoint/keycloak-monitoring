@@ -156,6 +156,9 @@ func loadConfig(configPath string, out io.Writer) (*AppConfig, error) {
 	if err := config.Keycloak.Global.ConfigChecker.Checks.IdentityProviderSecretExpiry.Validate(); err != nil {
 		return nil, err
 	}
+	if err := checkEventAlertingKeys(v); err != nil {
+		return nil, err
+	}
 	if err := config.Keycloak.Global.EventMonitor.Normalize(); err != nil {
 		return nil, fmt.Errorf("keycloak.global.event_monitor: %w", err)
 	}
