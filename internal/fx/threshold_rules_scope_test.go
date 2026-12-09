@@ -3,6 +3,7 @@ package fx
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/DefensePoint/keycloak-monitoring/internal/config"
 )
@@ -72,5 +73,37 @@ func TestNewEventsCheckWorkers_WatchesRuleTenants(t *testing.T) {
 	w = newEventsCheckWorkers(config.EventCheckerConfig{}, open, ecEventReaderStub{}, ecRealmRepoStub{}, ecFakeAlertStore{}, ecFakeNotifier{}, nil, nil)
 	if w.tenantsChanged != nil {
 		t.Error("tenantsChanged is set though no rule names tenants")
+	}
+}
+
+// On a first start the tenants arrive one by one after the checker starts.
+// The warning waits until they have settled, so a tenant that is merely not
+// loaded yet is not reported.
+func TestUnmatchedRuleTenants_WaitsForTenantsToSettle(t *testing.T) {
+	rules := normalizedRules(t,
+		rule("scoped", "LOGIN_ERROR", func(r *config.ThresholdRuleConfig) { r.Tenants = []string{"prod", "stage", "typo"} }),
+	)
+	warned := make(chan ruleTenant, 10)
+	u := &unmatchedRuleTenants{rules: rules, settle: 50 * time.Millisecond, warn: func(e ruleTenant) { warned <- e }}
+
+	u.report(map[string]bool{})
+	u.report(map[string]bool{"prod": true})
+	running := map[string]bool{"prod": true, "stage": true}
+	u.report(running)
+	// The caller's map is its own to change afterwards.
+	delete(running, "stage")
+
+	select {
+	case got := <-warned:
+		if want := (ruleTenant{rule: "scoped", tenant: "typo"}); got != want {
+			t.Fatalf("warned about %v, want %v", got, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no warning after the tenants settled")
+	}
+	select {
+	case extra := <-warned:
+		t.Errorf("also warned about %v", extra)
+	case <-time.After(150 * time.Millisecond):
 	}
 }

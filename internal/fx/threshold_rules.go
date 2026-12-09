@@ -2,6 +2,7 @@ package fx
 
 import (
 	"fmt"
+	"maps"
 	"sync"
 	"time"
 
@@ -118,14 +119,22 @@ type ruleTenant struct {
 // unmatchedRuleTenants warns about entries of a rule's tenants list that name
 // no tenant the event checker runs for: a typo, a different spelling, or a
 // disabled or deleted tenant. The rule does not run there, and nothing else
-// says so. It warns once per entry, and again if the entry matches a tenant
-// for a while and then stops matching.
+// says so. It warns once per entry, once the tenants have settled, and again
+// if the entry matches a tenant for a while and then stops matching.
 type unmatchedRuleTenants struct {
 	rules []config.ThresholdRuleConfig
 	log   *logger.Logger
+	// settle is how long the tenants must have stayed unchanged before the
+	// entries are judged; zero means ruleTenantsSettle. warn replaces the
+	// log line, for tests.
+	settle time.Duration
+	warn   func(ruleTenant)
 
 	mu     sync.Mutex
 	warned map[ruleTenant]bool
+	// latest is the tenants as last reported, and timer the pending check.
+	latest map[string]bool
+	timer  *time.Timer
 }
 
 // newlyUnmatched returns the entries that match none of the running tenants
@@ -153,11 +162,46 @@ func (u *unmatchedRuleTenants) newlyUnmatched(running map[string]bool) []ruleTen
 	return out
 }
 
+// ruleTenantsSettle is how long the running tenants must have stayed
+// unchanged before a rule's tenants entries are judged against them.
+const ruleTenantsSettle = 30 * time.Second
+
+// report takes the tenants the checker now runs for and, once they have
+// stayed unchanged for the settle time, warns about the unmatched entries.
+// On a first start the checker starts with no tenant and each one is
+// announced as it is created from config.yaml, so judging at once would
+// report every tenant that had not arrived yet.
 func (u *unmatchedRuleTenants) report(running map[string]bool) {
-	for _, entry := range u.newlyUnmatched(running) {
-		logWarn(u.log, "threshold rule names a tenant the event checker does not run for, so the rule does not run there; tenant IDs are matched exactly",
-			logger.Str("rule", entry.rule), logger.Str("tenant", entry.tenant))
+	settle := u.settle
+	if settle <= 0 {
+		settle = ruleTenantsSettle
 	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.latest = maps.Clone(running)
+	if u.timer != nil {
+		u.timer.Stop()
+	}
+	u.timer = time.AfterFunc(settle, u.judge)
+}
+
+// judge warns about the entries the settled tenants leave unmatched.
+func (u *unmatchedRuleTenants) judge() {
+	u.mu.Lock()
+	latest := u.latest
+	u.mu.Unlock()
+	for _, entry := range u.newlyUnmatched(latest) {
+		u.warnAbout(entry)
+	}
+}
+
+func (u *unmatchedRuleTenants) warnAbout(entry ruleTenant) {
+	if u.warn != nil {
+		u.warn(entry)
+		return
+	}
+	logWarn(u.log, "threshold rule names a tenant the event checker does not run for, so the rule does not run there; tenant IDs are matched exactly",
+		logger.Str("rule", entry.rule), logger.Str("tenant", entry.tenant))
 }
 
 // thresholdRuleWarnings returns what an operator should hear at startup about
