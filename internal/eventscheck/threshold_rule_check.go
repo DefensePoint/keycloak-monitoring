@@ -141,8 +141,19 @@ func (c *ThresholdRuleCheck) Evaluate(ctx context.Context) (clearing.Evaluation,
 	if err != nil {
 		return clearing.Evaluation{}, fmt.Errorf("list open alerts of rule %s: %w", c.rule.ID, err)
 	}
+	ev := clearing.Evaluation{TenantID: c.tenantID}
 	holdsSlot := make(map[string]bool, len(open))
 	for _, a := range open {
+		// An alert in a realm the tenant no longer has, deleted in Keycloak
+		// or no longer monitored, is never counted again. Left alone it would
+		// stay open and hold its slot for good. Its realm counts as evaluated
+		// with nothing found, so the alert resolves like one whose group
+		// dropped below the threshold. With no realm known, a realm cannot be
+		// told from one that is gone, and nothing is concluded.
+		if len(realms) > 0 && !slices.Contains(realms, a.RealmName) {
+			ev.MarkRealmEvaluated(a.RealmName)
+			continue
+		}
 		// A summary is told by its ID, which no group's alert can have.
 		if a.AlertID == c.alertID(a.RealmName, thresholdRuleOverflowKey) {
 			continue
@@ -158,7 +169,6 @@ func (c *ThresholdRuleCheck) Evaluate(ctx context.Context) (clearing.Evaluation,
 
 	end := time.Now()
 	start := end.Add(-c.rule.Window)
-	ev := clearing.Evaluation{TenantID: c.tenantID}
 
 	var fresh []ruleCandidate
 	truncated := map[string]bool{}
