@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-09
+
 ### Added
 
 - `keycloak.global.event_monitor` switches the per-event alerts off or limits them to a list of event types. The event monitor raises one alert per event type, realm and client for every Keycloak event whose type contains `ERROR`, `UPDATE` or `DELETE`, with no threshold, and until now there was no way to turn that off: a busy realm with many clients got an alert and a notification for each, including ordinary user actions such as `UPDATE_PASSWORD`. `enabled: false` stops them all; `event_types` names the only event types that alert, as exact names or patterns with `*`, such as `["DELETE_ACCOUNT", "*_DELETE"]`. With the block left out nothing changes. `config.yaml.example` now ships the block with `DELETE_ACCOUNT`, `REMOVE_TOTP` and `REMOVE_CREDENTIAL`, so an install that copies it starts quiet; an existing `config.yaml` is not affected. Alerts already open stay open when the list is narrowed. See [Event Monitor](docs/configuration.md#event-monitor).
@@ -159,6 +161,7 @@ Everyone signs in once more after upgrading: sessions from 2.0.0 carry no accoun
 - Docker Compose deployment with multi-stage builds
 - SECURITY.md, CODE_OF_CONDUCT.md, and CONTRIBUTING.md
 
+[2.4.0]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.4.0
 [2.3.0]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.3.0
 [2.2.0]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.2.0
 [2.1.0]: https://github.com/DefensePoint/keycloak-monitoring/releases/tag/v2.1.0
