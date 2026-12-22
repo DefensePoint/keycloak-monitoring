@@ -620,6 +620,23 @@ func (m *Monitor) idlessEventsUntil(ctx context.Context, realmName string) (lega
 	return legacyUntil, max(m.idlessStored, m.idlessSeen)
 }
 
+// shownUserID is the user an event is shown with on the Events page: the
+// event's own, or else the one the Adaptive MFA plugin scored. Keycloak saves
+// an SSO login's IDENTITY_PROVIDER_POST_LOGIN event before it attaches the
+// user to the login, and that event carries the login's risk level, so
+// without this the level shows next to an empty user and the event is missing
+// from a search by user. The plugin stamps the user it scored on the event as
+// amfa_user_id.
+//
+// Only the events table takes it. keycloak_events stays as Keycloak sent it:
+// the threshold rules count those rows by user and by whether one is set.
+func shownUserID(event *keycloakadmin.EventRepresentation) string {
+	if event.UserID != "" {
+		return event.UserID
+	}
+	return event.Details["amfa_user_id"]
+}
+
 // processEvents saves events to keycloak_events, converts them to alerts and
 // merges them into the events table. It returns the events any step failed
 // for, so they can be retried.
@@ -713,7 +730,7 @@ func (m *Monitor) processEvents(ctx context.Context, realmName string, events []
 			Source:       eventsource.SourceForKeycloakRealm(realmName),
 			SourceIP:     event.IPAddress,
 			SourceSystem: eventsource.SourceSystemKeycloak,
-			UserID:       event.UserID,
+			UserID:       shownUserID(event),
 			Username:     username,
 			Email:        email,
 			ClientID:     event.ClientID,
