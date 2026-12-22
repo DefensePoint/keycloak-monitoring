@@ -88,3 +88,33 @@ func TestToDomainEvent_NoRiskExplanationStaysNil(t *testing.T) {
 		t.Errorf("RiskExplanation = %+v, want nil when AMFA reported none", ev.RiskExplanation)
 	}
 }
+
+// A Keycloak user ID is an opaque string. Users from a user storage
+// federation provider have IDs of the form f:<component-id>:<username>, so
+// the mirror must store whatever the engine reports, unchanged: the user's
+// events are later looked up by this exact value.
+func TestToDomainEvent_KeepsANonUUIDUserIDUnchanged(t *testing.T) {
+	for _, id := range []string{
+		"5d2ed022-0000-4000-8000-000000000001",
+		"f:11111111-2222-4333-8444-555555555555:testuser",
+		"f:AbCd-ef01_GhIjKlMnOpQr:Test.User@example.org",
+		"f:11111111-2222-4333-8444-555555555555:name:with:colons",
+	} {
+		userID := id
+		row := amfa.EventRow{
+			EventID:   "e1",
+			EventTime: time.Now().UTC(),
+			EventType: "LOGIN",
+			UserID:    &userID,
+		}
+		username := "testuser"
+		ev := ToDomainEvent(row, "tenantA", "MyRealm", &amfa.KeycloakUser{Username: &username})
+
+		if ev.UserID != id {
+			t.Errorf("UserID = %q, want %q", ev.UserID, id)
+		}
+		if ev.Username != username {
+			t.Errorf("Username = %q, want %q", ev.Username, username)
+		}
+	}
+}
