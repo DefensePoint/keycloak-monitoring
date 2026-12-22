@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- An SSO login's risk level shows with its user on the Events page. Keycloak saves the `IDENTITY_PROVIDER_POST_LOGIN` event, which carries the risk level of a login AMFA scored in the provider's post login flow, without a user, so the User column was empty and the event was missing from a search by user. KMT now takes the user from the event's `amfa_user_id` detail, which the Adaptive MFA plugin sets to the user it scored, when Keycloak sent none. The row shows the user id, because Keycloak sends no username with this event. Events stored before the upgrade keep an empty user unless the poller reads them again. The stored Keycloak events, and the alerts and threshold rules that count them, are unchanged.
+
 ## [2.4.0] - 2026-12-09
 
 ### Added
